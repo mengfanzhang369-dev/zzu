@@ -1,0 +1,17 @@
+{
+  "meta": {"title": "Example: therapy selects a pre-existing subclone", "authors": "Demo et al. · 2026", "venue": "Example venue"},
+  "theme": {"primary": "#1F3864", "accent": "#C00000", "body_size": 17, "title_size": 28},
+  "slides": [
+    {"layout": "title"},
+    {"layout": "bullets", "title": "Resistance is selected, not acquired", "kicker": "Results",
+     "bullets": [
+       {"text": "Clone C rises from 4% to 61% after treatment", "source": "p.4 Fig.3b"},
+       {"text": "Clone A falls from 68% to 9%", "source": "p.4 Fig.3b"}
+     ],
+     "takeaway": "The resistant clone pre-exists before therapy."},
+    {"layout": "table", "title": "Candidate drivers",
+     "table": {"header": ["Gene", "Alteration", "Clone"], "rows": [["EGFR", "Amplification", "A"], ["MET", "Exon 14 skip", "C"]]}},
+    {"layout": "summary", "title": "Take-home messages",
+     "cards": [{"heading": "Selection", "text": "Clone C pre-exists."}, {"heading": "Vulnerability", "text": "MET exon 14 skipping."}, {"heading": "Next", "text": "Validate in organoids."}]}
+  ]
+}
