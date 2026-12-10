@@ -1,0 +1,28 @@
+{
+  "figure_type": "schematic",
+  "title": "EGFR-RAS-MAPK signalling",
+  "caption": "Fig. 3 | EGFR autophosphorylation recruits GRB2-SOS and activates the RAS-MAPK cascade.",
+  "entities": [
+    {"id": "egf", "label": "EGF", "kind": "ligand", "compartment": "extracellular"},
+    {"id": "egfr", "label": "EGFR", "kind": "receptor", "compartment": "membrane"},
+    {"id": "grb2_sos", "label": "GRB2–SOS complex", "kind": "complex", "compartment": "cytoplasm"},
+    {"id": "ras", "label": "RAS", "kind": "gtpase", "compartment": "membrane"},
+    {"id": "raf", "label": "RAF", "kind": "kinase", "compartment": "cytoplasm"},
+    {"id": "mek", "label": "MEK", "kind": "kinase", "compartment": "cytoplasm"},
+    {"id": "erk", "label": "ERK", "kind": "kinase", "compartment": "cytoplasm"},
+    {"id": "elk1", "label": "ELK1", "kind": "tf", "compartment": "nucleus"},
+    {"id": "myc", "label": "MYC", "kind": "gene", "compartment": "nucleus"}
+  ],
+  "relations": [
+    {"from": "egf", "to": "egfr", "type": "bind"},
+    {"from": "egfr", "to": "egfr", "type": "modify", "modification": "P"},
+    {"from": "egfr", "to": "grb2_sos", "type": "bind"},
+    {"from": "grb2_sos", "to": "ras", "type": "activate"},
+    {"from": "ras", "to": "raf", "type": "activate"},
+    {"from": "raf", "to": "mek", "type": "modify", "modification": "P"},
+    {"from": "mek", "to": "erk", "type": "modify", "modification": "P"},
+    {"from": "erk", "to": "elk1", "type": "activate"},
+    {"from": "elk1", "to": "myc", "type": "activate"},
+    {"from": "erk", "to": "grb2_sos", "type": "inhibit", "label": "negative feedback"}
+  ]
+}

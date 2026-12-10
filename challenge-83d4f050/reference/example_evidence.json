@@ -1,0 +1,32 @@
+{
+  "figure_type": "schematic",
+  "title": "EGF-induced RAS-MAPK signalling",
+  "caption": "Fig. 3 | EGF activates the GRB2-SOS-RAS-RAF-MEK-ERK cascade.",
+  "entities": [
+    {"id": "egf", "label": "EGF", "kind": "ligand", "compartment": "extracellular",
+     "source": {"page": 1, "quote": "EGF binds the extracellular domain of EGFR"}},
+    {"id": "egfr", "label": "EGFR", "kind": "receptor", "compartment": "membrane",
+     "source": {"page": 1, "quote": "EGFR autophosphorylation at Y1068"}},
+    {"id": "grb2", "label": "GRB2", "kind": "adaptor", "compartment": "cytoplasm",
+     "source": {"page": 1, "quote": "phosphorylated EGFR recruits GRB2"}},
+    {"id": "sos", "label": "SOS", "kind": "gef", "compartment": "cytoplasm",
+     "source": {"page": 1, "quote": "GRB2 recruits SOS"}},
+    {"id": "ras", "label": "RAS", "kind": "gtpase", "compartment": "membrane",
+     "source": {"page": 1, "quote": "SOS promotes RAS-GTP loading"}},
+    {"id": "raf", "label": "RAF", "kind": "kinase", "compartment": "cytoplasm",
+     "source": {"page": 1, "quote": "RAS-GTP activates RAF"}},
+    {"id": "mek", "label": "MEK", "kind": "kinase", "compartment": "cytoplasm",
+     "source": {"page": 1, "quote": "RAF activates MEK"}},
+    {"id": "erk", "label": "ERK", "kind": "kinase", "compartment": "cytoplasm",
+     "source": {"page": 1, "quote": "MEK phosphorylates ERK"}}
+  ],
+  "relations": [
+    {"from": "egf", "to": "egfr", "type": "bind", "source": {"page": 1, "quote": "EGF binds EGFR"}},
+    {"from": "egfr", "to": "grb2", "type": "bind", "source": {"page": 1, "quote": "EGFR recruits GRB2"}},
+    {"from": "grb2", "to": "sos", "type": "bind", "source": {"page": 1, "quote": "GRB2 recruits SOS"}},
+    {"from": "sos", "to": "ras", "type": "activate", "source": {"page": 1, "quote": "SOS promotes RAS-GTP loading"}},
+    {"from": "ras", "to": "raf", "type": "activate", "source": {"page": 1, "quote": "RAS-GTP activates RAF"}},
+    {"from": "raf", "to": "mek", "type": "activate", "source": {"page": 1, "quote": "RAF activates MEK"}},
+    {"from": "mek", "to": "erk", "type": "activate", "source": {"page": 1, "quote": "MEK phosphorylates ERK"}}
+  ]
+}
