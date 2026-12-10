@@ -1,0 +1,48 @@
+{
+  "title": "Therapy selects a pre-existing resistant clone",
+  "authors": "Zhang et al.",
+  "venue": "Lab group meeting",
+  "audience": "同领域课题组",
+  "minutes": 12,
+  "max_slides": 10,
+  "question": {
+    "title": "The origin of therapeutic resistance is unresolved",
+    "bullets": [
+      {"text": "Patients relapse after an initial response", "source": "p.1 ¶2"},
+      {"text": "Two models: acquired vs pre-existing resistance", "source": "p.1 ¶3"}
+    ]
+  },
+  "methods": [
+    {"title": "Paired single-cell profiling tracks clones over therapy",
+     "bullets": [
+       {"text": "12 paired tumors before and after therapy", "source": "p.2 Methods"},
+       {"text": "scRNA-seq combined with lineage tracing", "source": "p.2 Methods"},
+       {"text": "Longitudinal quantification of clone abundance", "source": "p.3 Methods"}
+     ]}
+  ],
+  "results": [
+    {"title": "Clone C expands from 4% to 61% under therapy",
+     "figure": "fig2.png",
+     "caption": "Fig. 2 | Clone C expands under therapy",
+     "source": "Fig. 2c",
+     "bullets": [
+       {"text": "Median expansion 15.3-fold across 12 pairs", "source": "p.4, Fig. 2c"},
+       {"text": "Clone C detected in all 12 baseline samples", "source": "p.4 ¶1"}
+     ]}
+  ],
+  "conclusion": {
+    "title": "Therapy selects, rather than induces, resistance",
+    "cards": [
+      {"heading": "Selection", "text": "Clone C pre-exists and expands under therapy"},
+      {"heading": "Implication", "text": "Baseline clone frequency may guide monitoring"}
+    ],
+    "source": "p.6 Conclusion"
+  },
+  "limitations": {
+    "title": "Generalizability is limited by cohort and follow-up",
+    "bullets": [
+      {"text": "Retrospective cohort of 12 patients", "source": "p.6 Limitations"},
+      {"text": "Lineage tracing available in only one model", "source": "p.6 Limitations"}
+    ]
+  }
+}

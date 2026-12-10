@@ -76,10 +76,12 @@ def main() -> int:
             return [fill(x, key_hint) for x in node]
         if isinstance(node, str):
             hint = key_hint.lower()
+            semantic = ("caption", "title", "status", "uncertainty", "limitation", "limitations",
+                        "change_log", "changelog", "log")
             artifact_hints = ("pptx", "deck", "presentation", "slide", "slides", "editable", "source_file",
                               "pdf", "export", "png", "preview", "previews", "image", "outline",
-                              "provenance", "sources", "source", "spec", "plan", "design")
-            if hint in artifact_hints and node.lower() not in ("svg", "pdf", "png", "json", "csv", "md", "pptx"):
+                              "provenance", "sources", "source", "slide_sources", "spec", "plan", "design")
+            if hint in semantic or hint in artifact_hints:
                 resolved = R(hint)
                 if resolved is not None:
                     return resolved

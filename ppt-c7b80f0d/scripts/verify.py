@@ -97,6 +97,20 @@ def main() -> int:
     if content_slides and n_src == 0:
         qa["warnings"].append("no slide-level source locators were recorded")
 
+    unsourced = []
+    for i, sp in enumerate(plan.get("slides", []), 1):
+        if sp.get("layout") not in ("bullets", "figure", "two_col", "table", "summary"):
+            continue
+        has_src = bool(sp.get("source"))
+        for b in sp.get("bullets") or []:
+            if isinstance(b, dict) and (b.get("source") or b.get("page") or b.get("quote")):
+                has_src = True
+        if not has_src:
+            unsourced.append({"slide": i, "title": str(sp.get("title", ""))[:40]})
+    qa["checks"]["slide_sources"] = {"ok": not unsourced, "unsourced_slides": unsourced}
+    if unsourced:
+        qa["warnings"].append(f"content slides without any source locator: {[u['slide'] for u in unsourced]}")
+
     small = []
     for i, sp in enumerate(plan.get("slides", []), 1):
         if float(sp.get("size", 17)) < 12:
