@@ -1,0 +1,24 @@
+{
+  "title": "Single-cell resolution of tumor evolution",
+  "authors": "Li et al. · 2026",
+  "venue": "Lab group meeting",
+  "template": "template.pptx",
+  "template_mode": "replace",
+  "slides": [
+    {"layout": "title"},
+    {"layout": "bullets", "title": "Resistance originates from a pre-existing clone",
+     "bullets": [
+       {"text": "Clone C rises from 4% to 61% after therapy", "source": "p.4 Fig.3b"},
+       {"text": "Clone A falls from 68% to 9%", "source": "p.4 Fig.3b"}
+     ]},
+    {"layout": "figure", "title": "Clone C expands under therapy", "figure": "fig3b.png",
+     "caption": "Fig. 3b | Clone proportions before and after therapy.",
+     "bullets": [{"text": "Clone C detected in all 12 baseline samples", "source": "p.4 ¶1"}]},
+    {"layout": "two_col", "title": "Methods at a glance",
+     "left": {"bullets": [{"text": "12 paired tumors before/after therapy", "source": "p.2 Methods"}]},
+     "right": {"figure": "workflow.png"}},
+    {"layout": "summary", "title": "Take-home messages",
+     "cards": [{"heading": "Selection", "text": "Clone C pre-exists before therapy", "source": "p.4 Fig.3b"},
+               {"heading": "Vulnerability", "text": "MET exon 14 skipping marks relapse", "source": "p.5 Fig.3c"}]}
+  ]
+}

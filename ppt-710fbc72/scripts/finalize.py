@@ -28,6 +28,9 @@ def main() -> int:
     manifest = load(os.path.join(args.work, "render", "manifest.json"), {}) or {}
     qa = load(os.path.join(args.outdir, "qa.json"), {}) or {}
     plan = load(os.path.join(args.outdir, f"{args.stem}_plan.json"), {}) or {}
+    change_log_file = load(os.path.join(args.work, "change_log.json"), {}) or {}
+    template_info = load(os.path.join(args.work, "template_info.json"), {}) or {}
+    edit_changes = change_log_file.get("changes") or []
     case_id = case.get("case_id") or case.get("id") or case.get("caseId") or "unknown"
     out = args.outdir
     files = {
@@ -62,7 +65,9 @@ def main() -> int:
         if "uncertain" in n or "limitation" in n:
             return qa.get("warnings", [])
         if "change" in n or "log" in n:
-            return manifest.get("steps", [])
+            return edit_changes or manifest.get("steps", [])
+        if "template" in n:
+            return template_info.get("template") if template_info else None
         return None
 
     def fill(node, key_hint=""):
@@ -76,10 +81,12 @@ def main() -> int:
             return [fill(x, key_hint) for x in node]
         if isinstance(node, str):
             hint = key_hint.lower()
+            semantic = ("caption", "title", "status", "uncertainty", "limitation", "limitations",
+                        "change_log", "changelog", "log")
             artifact_hints = ("pptx", "deck", "presentation", "slide", "slides", "editable", "source_file",
                               "pdf", "export", "png", "preview", "previews", "image", "outline",
-                              "provenance", "sources", "source", "spec", "plan", "design")
-            if hint in artifact_hints and node.lower() not in ("svg", "pdf", "png", "json", "csv", "md", "pptx"):
+                              "provenance", "sources", "source", "slide_sources", "spec", "plan", "design")
+            if hint in semantic or hint in artifact_hints:
                 resolved = R(hint)
                 if resolved is not None:
                     return resolved
@@ -113,7 +120,8 @@ def main() -> int:
         "sources": manifest.get("slide_sources", []),
         "uncertainty": qa.get("warnings", []),
         "qa": qa,
-        "change_log": manifest.get("steps", []),
+        "change_log": edit_changes or manifest.get("steps", []),
+        "template": template_info,
         "unresolved_contract_fields": sorted(set(unresolved)),
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "generator": "provenance-slides/1.0",
