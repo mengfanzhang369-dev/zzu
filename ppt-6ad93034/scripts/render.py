@@ -110,6 +110,11 @@ def main() -> int:
                 for k in ("source", "page", "quote"):
                     if b.get(k):
                         sources.append({"slide": i, "text": str(b.get("text", ""))[:120], "source": b[k]})
+        for c in sp.get("cards", []) or []:
+            if isinstance(c, dict):
+                for k in ("source", "page", "quote"):
+                    if c.get(k):
+                        sources.append({"slide": i, "text": str(c.get("heading", "")) + " " + str(c.get("text", ""))[:100], "source": c[k]})
         if sp.get("source"):
             sources.append({"slide": i, "text": title, "source": sp["source"]})
     with open(os.path.join(args.outdir, "outline.md"), "w", encoding="utf-8") as f:
