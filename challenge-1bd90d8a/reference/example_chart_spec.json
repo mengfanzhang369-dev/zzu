@@ -1,0 +1,22 @@
+{
+  "schema": "scifig/1.0",
+  "figure_type": "data_chart",
+  "canvas": {"width_mm": 140, "height_mm": 90, "dpi": 600},
+  "style": {"font_size_pt": 8},
+  "chart": {
+    "kind": "grouped_bar",
+    "x": ["WT", "KO", "Rescue", "Vehicle"],
+    "xlabel": "Genotype",
+    "ylabel": "Tumor volume (mm³)",
+    "series": [
+      {"id": "s1", "label": "day14", "y": [120, 45, 95, 130], "yerr": [18, 9, 14, 21],
+       "source": {"file": "data.csv", "columns": ["genotype", "day14", "day14_sd"], "rows": "2-5"}},
+      {"id": "s2", "label": "day21", "y": [210, 70, 165, 235], "yerr": [25, 12, 20, 28],
+       "source": {"file": "data.csv", "columns": ["genotype", "day21", "day21_sd"], "rows": "2-5"}}
+    ],
+    "legend": true,
+    "value_labels": false,
+    "error_type": "SD"
+  },
+  "caption": "Tumor volume by genotype; error bars, SD."
+}

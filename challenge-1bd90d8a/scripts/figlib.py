@@ -126,6 +126,7 @@ class Node:
     fill: str = "#EAF1FB"
     stroke: str = "#2F4B6E"
     compartment: str | None = None
+    italic: bool = False
     layer: int | None = None
     source: dict[str, Any] = field(default_factory=dict)
     lines: list[str] = field(default_factory=list)
@@ -173,6 +174,8 @@ class Figure:
         self.nodes: dict[str, Node] = {}
         self.edges: list[Edge] = []
         self.parts: list[str] = []
+        self.edge_labels: list[str] = []
+        self.back_edges: set[int] = set()
         self.warnings: list[str] = []
         self._parse()
 
@@ -191,6 +194,7 @@ class Figure:
                 fill=str(e.get("fill") or self.style.get("entity_fill", "#EAF1FB")),
                 stroke=str(e.get("stroke") or self.style.get("entity_stroke", "#2F4B6E")),
                 compartment=e.get("compartment"),
+                italic=bool(e.get("italic")) or str(e.get("kind", "")).lower() == "gene",
                 layer=(int(e["layer"]) if e.get("layer") is not None else None),
                 source=e.get("source", {}) or {},
             )
@@ -221,6 +225,9 @@ class Figure:
             for n in self.nodes.values():
                 self._size_node(n)
             self.H = max(self.H, max(n.y + n.h for n in self.nodes.values()) + self.margin + 12)
+            return
+        if any(n.compartment for n in self.nodes.values()) and self.spec.get("compartments"):
+            self._layout_compartmented()
             return
         layers = self._assign_layers()
         by_layer: dict[int, list[Node]] = {}
@@ -258,6 +265,73 @@ class Figure:
         elif self.H - need_h > 30:
             self.H = need_h
 
+    def _layout_compartmented(self) -> None:
+        """Place nodes inside their compartment band, ordered by pathway layer.
+
+        Compartments give the vertical anatomy (extracellular -> membrane ->
+        cytoplasm -> nucleus); the relation graph gives the left-to-right order
+        inside each band.  Rows wrap instead of shrinking the font.
+        """
+        layers = self._assign_layers()
+        for n in self.nodes.values():
+            self._size_node(n)
+        gap = float(self.style.get("h_gap_mm", 8))
+        row_gap = float(self.style.get("row_gap_mm", 4))
+        comps = self.spec.get("compartments") or []
+        placed: set[str] = set()
+        last_bottom = self.margin
+        for c in comps:
+            cid = c.get("id")
+            band = [n for n in self.nodes.values() if n.compartment == cid]
+            if not band:
+                continue
+            band.sort(key=lambda n: (layers.get(n.id, 0), n.label))
+            avail = self.W - 2 * self.margin - 2
+            rows: list[list[Node]] = []
+            cur: list[Node] = []
+            cur_w = 0.0
+            for n in band:
+                add = n.w if not cur else gap + n.w
+                if cur and cur_w + add > avail:
+                    rows.append(cur)
+                    cur = [n]
+                    cur_w = n.w
+                else:
+                    cur.append(n)
+                    cur_w += add
+            if cur:
+                rows.append(cur)
+            y0 = float(c.get("y0", self.margin))
+            y1 = float(c.get("y1", y0 + 20))
+            row_h = max(n.h for n in band)
+            total_h = len(rows) * row_h + (len(rows) - 1) * row_gap
+            y = y0 + max(9.0, (y1 - y0 - total_h) / 2)
+            for row in rows:
+                row_w = sum(n.w for n in row) + gap * (len(row) - 1)
+                x = max(self.margin + 2, (self.W - row_w) / 2)
+                for n in row:
+                    n.x, n.y = x, y
+                    x += n.w + gap
+                    placed.add(n.id)
+                y += row_h + row_gap
+            last_bottom = max(last_bottom, y1)
+        rest = [n for n in self.nodes.values() if n.id not in placed]
+        if rest:
+            rest.sort(key=lambda n: (layers.get(n.id, 0), n.label))
+            y = last_bottom + 6
+            x = self.margin + 2
+            for n in rest:
+                if x + n.w > self.W - self.margin:
+                    x = self.margin + 2
+                    y += max(n.h for n in rest) + row_gap
+                n.x, n.y = x, y
+                x += n.w + gap
+            last_bottom = y + max(n.h for n in rest)
+        need_h = last_bottom + self.margin + 6
+        if need_h > self.H:
+            self.warnings.append(f"auto canvas height increased {self.H:.0f}->{need_h:.0f} mm")
+            self.H = need_h
+
     def _size_node(self, n: Node) -> None:
         max_text_w = float(self.style.get("node_max_text_mm", 34))
         if n.w <= 0:
@@ -268,16 +342,47 @@ class Figure:
             n.h = max(10.0, len(n.lines) * lh + 6)
 
     def _assign_layers(self) -> dict[str, int]:
+        """Longest-path layering on the acyclic part of the graph.
+
+        Feedback edges (for example ERK -| SOS) are detected as DFS back edges
+        and ignored for layering; otherwise the target is pushed to the far
+        right and the main pathway order collapses.
+        """
         ids = list(self.nodes)
         layer = {i: 0 for i in ids}
         for n in self.nodes.values():
             if n.layer is not None:
                 layer[n.id] = n.layer
-        # longest-path relaxation with cycle guard
+
+        adj: dict[str, list[int]] = {i: [] for i in ids}
+        for idx, e in enumerate(self.edges):
+            if e.type in ("contain", "part_of"):
+                continue
+            if e.src in adj:
+                adj[e.src].append(idx)
+        color: dict[str, int] = {}
+        back: set[int] = set()
+
+        def dfs(u: str) -> None:
+            color[u] = 1
+            for idx in adj.get(u, []):
+                v = self.edges[idx].dst
+                state = color.get(v, 0)
+                if state == 1:
+                    back.add(idx)
+                elif state == 0:
+                    dfs(v)
+            color[u] = 2
+
+        for i in ids:
+            if color.get(i, 0) == 0:
+                dfs(i)
+
+        self.back_edges = set(back)
         for _ in range(len(ids) + 1):
             changed = False
-            for e in self.edges:
-                if e.type in ("contain", "part_of"):
+            for idx, e in enumerate(self.edges):
+                if idx in back or e.type in ("contain", "part_of"):
                     continue
                 cand = layer[e.src] + 1
                 if cand > layer[e.dst]:
@@ -380,6 +485,10 @@ class Figure:
         for n in self.nodes.values():
             out.append(self._node_svg(n))
         out.append("</g>")
+        if self.edge_labels:
+            out.append('<g id="edge-labels">')
+            out.extend(self.edge_labels)
+            out.append("</g>")
         out.extend(self._legend_svg())
         return out
 
@@ -407,7 +516,8 @@ class Figure:
         total = len(n.lines) * lh
         ty = n.cy - total / 2 + lh * 0.78
         for ln in n.lines:
-            s += self.text(n.cx, ty, ln, size=self.pt, fill=self.style.get("text_color", "#111111"))
+            s += self.text(n.cx, ty, ln, size=self.pt, fill=self.style.get("text_color", "#111111"),
+                           extra=' font-style="italic"' if n.italic else "")
             ty += lh
         s += "</g>"
         return s
@@ -431,6 +541,22 @@ class Figure:
 
     def _edge_svg(self, e: Edge, idx: int, lane: int = 0) -> str:
         a, b = self.nodes[e.src], self.nodes[e.dst]
+        if idx in self.back_edges and e.src != e.dst:
+            color = self._edge_color(e)
+            ybase = max(a.y + a.h, b.y + b.h) + 7
+            x1, y1 = a.cx, a.y + a.h
+            x2, y2 = b.cx, b.y + b.h
+            d = f"M {num(x1)} {num(y1)} L {num(x1)} {num(ybase)} L {num(x2)} {num(ybase)} L {num(x2)} {num(y2)}"
+            s = self.path(d, color=color)
+            s += self._head(x2, y2, -90, 1, e.type, color)
+            if e.label:
+                self._edge_label_svg(e.label, (x2, ybase + 2), color, [(x1, ybase), (x2, ybase)])
+            src = e.source or {}
+            attrs = f' id="relation-{esc(e.id)}" data-type="{esc(e.type)}" data-from="{esc(e.src)}" data-to="{esc(e.dst)}" data-feedback="true"'
+            for k in ("page", "figure", "quote", "file", "table"):
+                if src.get(k) not in (None, ""):
+                    attrs += f' data-source-{k}="{esc(src.get(k))}"'
+            return f"<g{attrs}>{s}</g>"
         if e.type in ("contain", "part_of"):
             x1, y1, _ = self._anchor(a, b.cx, b.cy)
             x2, y2, _ = self._anchor(b, a.cx, a.cy)
@@ -491,16 +617,51 @@ class Figure:
         s = self.path(d, color=color, dash=dash)
         s += self._head(hx, hy, ang, 1, e.type, color)
         if e.label:
-            mx, my = label_pt
-            w = text_width_mm(e.label, self.pt - 0.8) + 2
-            s += self.rect(mx - w / 2, my - 2.2, w, 4.2, fill="#FFFFFF", stroke="none", sw=0)
-            s += self.text(mx, my + 1.1, e.label, size=self.pt - 0.8, fill=color)
+            self._edge_label_svg(e.label, label_pt, color, pts)
         src = e.source or {}
         attrs = f' id="relation-{esc(e.id)}" data-type="{esc(e.type)}" data-from="{esc(e.src)}" data-to="{esc(e.dst)}"'
         for k in ("page", "figure", "quote", "file", "table"):
             if src.get(k) not in (None, ""):
                 attrs += f' data-source-{k}="{esc(src.get(k))}"'
         return f"<g{attrs}>{s}</g>"
+
+    def _label_clear(self, x: float, y: float, w: float, h: float) -> bool:
+        if x < self.margin or y < self.margin or x + w > self.W - self.margin or y + h > self.H - self.margin:
+            return False
+        for n in self.nodes.values():
+            if x < n.x + n.w + 1 and x + w > n.x - 1 and y < n.y + n.h + 1 and y + h > n.y - 1:
+                return False
+        return True
+
+    def _edge_label_svg(self, text: str, pt: tuple[float, float], color: str, pts: list[tuple[float, float]]) -> None:
+        """Place an edge label on the first candidate point that clears nodes."""
+        w = text_width_mm(text, self.pt - 0.8) + 2
+        h = 4.2
+        cands: list[tuple[float, float]] = []
+        base = []
+        for dy in (6, 10, 14, 18, -6, -10, -14, -18):
+            for dx in (0, -10, 10, -20, 20):
+                base.append((pt[0] + dx, pt[1] + dy))
+        base.append((pt[0], pt[1]))
+        for frac in (0.3, 0.5, 0.7):
+            if len(pts) >= 2:
+                (x1, y1), (x2, y2) = pts[0], pts[-1]
+                mx, my = x1 + (x2 - x1) * frac, y1 + (y2 - y1) * frac
+                for dy in (6, 10, 14, -6, -10, -14):
+                    base.append((mx, my + dy))
+        for x, y in base + cands:
+            if self._label_clear(x - w / 2, y - 2.2, w, h):
+                self.edge_labels.append(
+                    self.rect(x - w / 2, y - 2.2, w, h, fill="#FFFFFF", stroke="none", sw=0)
+                    + self.text(x, y + 1.1, text, size=self.pt - 0.8, fill=color)
+                )
+                return
+        x, y = pt
+        self.warnings.append(f"edge label '{text}' had no clear placement; used edge midpoint")
+        self.edge_labels.append(
+            self.rect(x - w / 2, y - 2.2, w, h, fill="#FFFFFF", stroke="none", sw=0)
+            + self.text(x, y + 1.1, text, size=self.pt - 0.8, fill=color)
+        )
 
     def _edge_color(self, e: Edge) -> str:
         colors = {
@@ -628,10 +789,14 @@ class Figure:
         if not vals:
             out.append(self.text(self.W / 2, self.H / 2, "Empty data series", size=self.pt + 2, fill="#B00020"))
             return out
-        lo = min(0.0, min(vals)) if kind in ("bar", "grouped_bar") else min(min(vals), 0.0)
+        lo = min(0.0, min(vals)) if kind in ("bar", "grouped_bar") else min(vals)
         hi = max(vals)
-        if errs:
-            hi = max(hi, max(v + e for v, e in zip(vals, errs)) if len(errs) == len(vals) else hi)
+        for s in series:
+            ys = s.get("y") or []
+            es = s.get("yerr") or []
+            for i, v in enumerate(ys):
+                if v is not None and i < len(es) and es[i] is not None:
+                    hi = max(hi, float(v) + abs(float(es[i])))
         span = hi - lo or 1.0
         hi += span * 0.08
         if kind not in ("bar", "grouped_bar"):
@@ -683,7 +848,7 @@ class Figure:
                         out.append(self.line(xc, Y(v - e), xc, Y(v + e), color="#222222", sw=0.7))
                         out.append(self.line(xc - 1, Y(v + e), xc + 1, Y(v + e), color="#222222", sw=0.7))
                         out.append(self.line(xc - 1, Y(v - e), xc + 1, Y(v - e), color="#222222", sw=0.7))
-                    if chart.get("value_labels"):
+                    if chart.get("value_labels") and (ng == 1 or bw >= 7):
                         out.append(self.text(x + bw * 0.45, y - 1.2, f"{v:g}", size=self.pt - 1.5, fill="#222222"))
         elif kind in ("line", "scatter"):
             for si, s in enumerate(series):
@@ -706,15 +871,34 @@ class Figure:
         for i, lab in enumerate(labels):
             x = left + band * (i + 0.5)
             out.append(self.text(x, bottom + 4.2, str(lab), size=self.pt - 1, fill="#222222"))
+        # significance brackets: [{from: 0, to: 1, label: "**", y: 250}]
+        for sig in chart.get("significance") or []:
+            try:
+                i, j = int(sig.get("from")), int(sig.get("to"))
+            except Exception:
+                continue
+            if not (0 <= i < ncat and 0 <= j < ncat) or i == j:
+                continue
+            yv = sig.get("y")
+            y = Y(yv) if yv is not None else top + 4
+            y = max(top + 2, min(bottom - 2, y))
+            x1, x2 = left + band * (i + 0.5), left + band * (j + 0.5)
+            out.append(self.line(x1, y, x2, y, color="#222222", sw=0.7))
+            out.append(self.line(x1, y, x1, y + 2.2, color="#222222", sw=0.7))
+            out.append(self.line(x2, y, x2, y + 2.2, color="#222222", sw=0.7))
+            if sig.get("label"):
+                out.append(self.text((x1 + x2) / 2, y - 1.2, str(sig["label"]), size=self.pt - 0.8, fill="#222222"))
+
         # legend
         if chart.get("legend", True) and len(series) > 1:
-            lx = right
-            for si, s in enumerate(reversed(series)):
+            widths = [text_width_mm(str(s.get("label", f"Series {i+1}")), self.pt - 1) + 8
+                      for i, s in enumerate(series)]
+            lx = max(left, right - sum(widths))
+            for si, s in enumerate(series):
                 lab = str(s.get("label", f"Series {si+1}"))
-                w = text_width_mm(lab, self.pt - 1) + 6
-                lx -= w
                 out.append(self.rect(lx, top - 4, 3, 2.6, fill=s.get("color", palette[si % len(palette)]), stroke="none"))
                 out.append(self.text(lx + 4, top - 2, lab, size=self.pt - 1, anchor="start", fill="#222222"))
+                lx += widths[si]
         out.append("</g>")
         return out
 
