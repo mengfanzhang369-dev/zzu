@@ -1,0 +1,31 @@
+{
+  "figure_type": "apparatus_route",
+  "title": "Organoid drug-screen workflow",
+  "caption": "Fig. 1 | Workflow from tumor tissue to quantified drug response.",
+  "steps_per_row": 3,
+  "steps": [
+    {"id": "dissociate", "label": "Dissociation", "phase": "prep",
+     "detail": "Minced tumor tissue; collagenase II, 37 °C, 30 min.",
+     "source": {"page": 2, "quote": "Tumor tissue was minced and digested with collagenase II for 30 min at 37 °C."},
+     "edges": [{"to": "filter", "type": "flow"}]},
+    {"id": "filter", "label": "Filtration", "phase": "prep",
+     "detail": "70 µm cell strainer.",
+     "source": {"page": 2, "quote": "Cell suspension was passed through a 70 µm strainer."},
+     "edges": [{"to": "culture", "type": "flow"}]},
+    {"id": "culture", "label": "3D culture", "phase": "process",
+     "detail": "Matrigel dome, 5 d.",
+     "source": {"page": 2, "quote": "Cells were embedded in Matrigel domes and cultured for 5 days."},
+     "edges": [{"to": "drug", "type": "flow"}, {"to": "image", "type": "transport", "label": "control arm"}]},
+    {"id": "drug", "label": "Drug treatment", "phase": "process",
+     "detail": "48 h, three doses.",
+     "source": {"page": 3, "quote": "Organoids were treated for 48 h at three concentrations."},
+     "edges": [{"to": "image", "type": "flow"}]},
+    {"id": "image", "label": "Imaging", "phase": "measure",
+     "detail": "Confocal, 40x.",
+     "source": {"page": 3, "quote": "Organoids were imaged on a confocal microscope at 40x."},
+     "edges": [{"to": "analyze", "type": "flow"}]},
+    {"id": "analyze", "label": "Quantification", "phase": "output",
+     "detail": "ImageJ; mean intensity.",
+     "source": {"page": 3, "quote": "Images were quantified in ImageJ by mean intensity."}}
+  ]
+}
