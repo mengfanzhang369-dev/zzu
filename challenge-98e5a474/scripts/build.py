@@ -42,8 +42,9 @@ TYPE_ALIASES = {
 DEFAULT_BANDS = [
     ("extracellular", "Extracellular", 12, 34, "#F7FAFD"),
     ("membrane", "Plasma membrane", 34, 52, "#EEF3F9"),
-    ("cytoplasm", "Cytoplasm", 52, 92, "#FBFCFE"),
-    ("nucleus", "Nucleus", 92, 118, "#F4F7FB"),
+    ("cytoplasm", "Cytoplasm", 52, 86, "#FBFCFE"),
+    ("organelle", "Organelle", 86, 104, "#F6F9FC"),
+    ("nucleus", "Nucleus", 104, 126, "#F4F7FB"),
 ]
 
 
@@ -116,7 +117,7 @@ def build_spec(ev: dict) -> dict:
     ents, rels = norm["entities"], norm["relations"]
     ftype = str(ev.get("figure_type") or "schematic")
     width = float(ev.get("width_mm") or 180)
-    height = float(ev.get("height_mm") or (126 if any(e.get("compartment") for e in ents) else 110))
+    height = float(ev.get("height_mm") or (134 if any(e.get("compartment") for e in ents) else 110))
     spec = {
         "schema": "scifig/1.0",
         "figure_type": ftype,
@@ -133,14 +134,19 @@ def build_spec(ev: dict) -> dict:
     if comps:
         spec["compartments"] = comps
     elif any(e.get("compartment") for e in ents):
+        has_organelle = any(e.get("compartment") == "organelle" for e in ents)
+        has_nucleus = any(e.get("compartment") == "nucleus" for e in ents)
         bands = []
         for cid, label, y0, y1, fill in DEFAULT_BANDS:
+            if cid == "organelle" and not has_organelle:
+                continue
+            if cid == "nucleus" and not has_nucleus:
+                continue
+            if cid == "nucleus" and not has_organelle:
+                y0, y1 = 86, 112  # pull the nucleus up when there is no organelle band
             if any(e.get("compartment") == cid for e in ents):
                 bands.append({"id": cid, "label": label, "y0": y0, "y1": y1, "fill": fill})
-        spec["compartments"] = bands or [
-            {"id": cid, "label": label, "y0": y0, "y1": y1, "fill": fill}
-            for cid, label, y0, y1, fill in DEFAULT_BANDS
-        ]
+        spec["compartments"] = bands
     if not spec["legend"]:
         seen = []
         for r in rels:

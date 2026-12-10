@@ -126,6 +126,7 @@ class Node:
     fill: str = "#EAF1FB"
     stroke: str = "#2F4B6E"
     compartment: str | None = None
+    italic: bool = False
     layer: int | None = None
     source: dict[str, Any] = field(default_factory=dict)
     lines: list[str] = field(default_factory=list)
@@ -193,6 +194,7 @@ class Figure:
                 fill=str(e.get("fill") or self.style.get("entity_fill", "#EAF1FB")),
                 stroke=str(e.get("stroke") or self.style.get("entity_stroke", "#2F4B6E")),
                 compartment=e.get("compartment"),
+                italic=bool(e.get("italic")) or str(e.get("kind", "")).lower() == "gene",
                 layer=(int(e["layer"]) if e.get("layer") is not None else None),
                 source=e.get("source", {}) or {},
             )
@@ -514,7 +516,8 @@ class Figure:
         total = len(n.lines) * lh
         ty = n.cy - total / 2 + lh * 0.78
         for ln in n.lines:
-            s += self.text(n.cx, ty, ln, size=self.pt, fill=self.style.get("text_color", "#111111"))
+            s += self.text(n.cx, ty, ln, size=self.pt, fill=self.style.get("text_color", "#111111"),
+                           extra=' font-style="italic"' if n.italic else "")
             ty += lh
         s += "</g>"
         return s
@@ -654,6 +657,7 @@ class Figure:
                 )
                 return
         x, y = pt
+        self.warnings.append(f"edge label '{text}' had no clear placement; used edge midpoint")
         self.edge_labels.append(
             self.rect(x - w / 2, y - 2.2, w, h, fill="#FFFFFF", stroke="none", sw=0)
             + self.text(x, y + 1.1, text, size=self.pt - 0.8, fill=color)
