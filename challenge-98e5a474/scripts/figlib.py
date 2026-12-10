@@ -173,6 +173,7 @@ class Figure:
         self.nodes: dict[str, Node] = {}
         self.edges: list[Edge] = []
         self.parts: list[str] = []
+        self.edge_labels: list[str] = []
         self.warnings: list[str] = []
         self._parse()
 
@@ -222,6 +223,9 @@ class Figure:
                 self._size_node(n)
             self.H = max(self.H, max(n.y + n.h for n in self.nodes.values()) + self.margin + 12)
             return
+        if any(n.compartment for n in self.nodes.values()) and self.spec.get("compartments"):
+            self._layout_compartmented()
+            return
         layers = self._assign_layers()
         by_layer: dict[int, list[Node]] = {}
         for n in self.nodes.values():
@@ -258,6 +262,73 @@ class Figure:
         elif self.H - need_h > 30:
             self.H = need_h
 
+    def _layout_compartmented(self) -> None:
+        """Place nodes inside their compartment band, ordered by pathway layer.
+
+        Compartments give the vertical anatomy (extracellular -> membrane ->
+        cytoplasm -> nucleus); the relation graph gives the left-to-right order
+        inside each band.  Rows wrap instead of shrinking the font.
+        """
+        layers = self._assign_layers()
+        for n in self.nodes.values():
+            self._size_node(n)
+        gap = float(self.style.get("h_gap_mm", 8))
+        row_gap = float(self.style.get("row_gap_mm", 4))
+        comps = self.spec.get("compartments") or []
+        placed: set[str] = set()
+        last_bottom = self.margin
+        for c in comps:
+            cid = c.get("id")
+            band = [n for n in self.nodes.values() if n.compartment == cid]
+            if not band:
+                continue
+            band.sort(key=lambda n: (layers.get(n.id, 0), n.label))
+            avail = self.W - 2 * self.margin - 2
+            rows: list[list[Node]] = []
+            cur: list[Node] = []
+            cur_w = 0.0
+            for n in band:
+                add = n.w if not cur else gap + n.w
+                if cur and cur_w + add > avail:
+                    rows.append(cur)
+                    cur = [n]
+                    cur_w = n.w
+                else:
+                    cur.append(n)
+                    cur_w += add
+            if cur:
+                rows.append(cur)
+            y0 = float(c.get("y0", self.margin))
+            y1 = float(c.get("y1", y0 + 20))
+            row_h = max(n.h for n in band)
+            total_h = len(rows) * row_h + (len(rows) - 1) * row_gap
+            y = y0 + max(9.0, (y1 - y0 - total_h) / 2)
+            for row in rows:
+                row_w = sum(n.w for n in row) + gap * (len(row) - 1)
+                x = max(self.margin + 2, (self.W - row_w) / 2)
+                for n in row:
+                    n.x, n.y = x, y
+                    x += n.w + gap
+                    placed.add(n.id)
+                y += row_h + row_gap
+            last_bottom = max(last_bottom, y1)
+        rest = [n for n in self.nodes.values() if n.id not in placed]
+        if rest:
+            rest.sort(key=lambda n: (layers.get(n.id, 0), n.label))
+            y = last_bottom + 6
+            x = self.margin + 2
+            for n in rest:
+                if x + n.w > self.W - self.margin:
+                    x = self.margin + 2
+                    y += max(n.h for n in rest) + row_gap
+                n.x, n.y = x, y
+                x += n.w + gap
+            last_bottom = y + max(n.h for n in rest)
+        need_h = last_bottom + self.margin + 6
+        if need_h > self.H:
+            self.warnings.append(f"auto canvas height increased {self.H:.0f}->{need_h:.0f} mm")
+            self.H = need_h
+
     def _size_node(self, n: Node) -> None:
         max_text_w = float(self.style.get("node_max_text_mm", 34))
         if n.w <= 0:
@@ -268,16 +339,46 @@ class Figure:
             n.h = max(10.0, len(n.lines) * lh + 6)
 
     def _assign_layers(self) -> dict[str, int]:
+        """Longest-path layering on the acyclic part of the graph.
+
+        Feedback edges (for example ERK -| SOS) are detected as DFS back edges
+        and ignored for layering; otherwise the target is pushed to the far
+        right and the main pathway order collapses.
+        """
         ids = list(self.nodes)
         layer = {i: 0 for i in ids}
         for n in self.nodes.values():
             if n.layer is not None:
                 layer[n.id] = n.layer
-        # longest-path relaxation with cycle guard
+
+        adj: dict[str, list[int]] = {i: [] for i in ids}
+        for idx, e in enumerate(self.edges):
+            if e.type in ("contain", "part_of"):
+                continue
+            if e.src in adj:
+                adj[e.src].append(idx)
+        color: dict[str, int] = {}
+        back: set[int] = set()
+
+        def dfs(u: str) -> None:
+            color[u] = 1
+            for idx in adj.get(u, []):
+                v = self.edges[idx].dst
+                state = color.get(v, 0)
+                if state == 1:
+                    back.add(idx)
+                elif state == 0:
+                    dfs(v)
+            color[u] = 2
+
+        for i in ids:
+            if color.get(i, 0) == 0:
+                dfs(i)
+
         for _ in range(len(ids) + 1):
             changed = False
-            for e in self.edges:
-                if e.type in ("contain", "part_of"):
+            for idx, e in enumerate(self.edges):
+                if idx in back or e.type in ("contain", "part_of"):
                     continue
                 cand = layer[e.src] + 1
                 if cand > layer[e.dst]:
@@ -380,6 +481,10 @@ class Figure:
         for n in self.nodes.values():
             out.append(self._node_svg(n))
         out.append("</g>")
+        if self.edge_labels:
+            out.append('<g id="edge-labels">')
+            out.extend(self.edge_labels)
+            out.append("</g>")
         out.extend(self._legend_svg())
         return out
 
@@ -491,16 +596,50 @@ class Figure:
         s = self.path(d, color=color, dash=dash)
         s += self._head(hx, hy, ang, 1, e.type, color)
         if e.label:
-            mx, my = label_pt
-            w = text_width_mm(e.label, self.pt - 0.8) + 2
-            s += self.rect(mx - w / 2, my - 2.2, w, 4.2, fill="#FFFFFF", stroke="none", sw=0)
-            s += self.text(mx, my + 1.1, e.label, size=self.pt - 0.8, fill=color)
+            self._edge_label_svg(e.label, label_pt, color, pts)
         src = e.source or {}
         attrs = f' id="relation-{esc(e.id)}" data-type="{esc(e.type)}" data-from="{esc(e.src)}" data-to="{esc(e.dst)}"'
         for k in ("page", "figure", "quote", "file", "table"):
             if src.get(k) not in (None, ""):
                 attrs += f' data-source-{k}="{esc(src.get(k))}"'
         return f"<g{attrs}>{s}</g>"
+
+    def _label_clear(self, x: float, y: float, w: float, h: float) -> bool:
+        if x < self.margin or y < self.margin or x + w > self.W - self.margin or y + h > self.H - self.margin:
+            return False
+        for n in self.nodes.values():
+            if x < n.x + n.w + 1 and x + w > n.x - 1 and y < n.y + n.h + 1 and y + h > n.y - 1:
+                return False
+        return True
+
+    def _edge_label_svg(self, text: str, pt: tuple[float, float], color: str, pts: list[tuple[float, float]]) -> None:
+        """Place an edge label on the first candidate point that clears nodes."""
+        w = text_width_mm(text, self.pt - 0.8) + 2
+        h = 4.2
+        cands: list[tuple[float, float]] = []
+        base = []
+        for dy in (6, 10, 14, 18, -6, -10, -14, -18):
+            for dx in (0, -10, 10, -20, 20):
+                base.append((pt[0] + dx, pt[1] + dy))
+        base.append((pt[0], pt[1]))
+        for frac in (0.3, 0.5, 0.7):
+            if len(pts) >= 2:
+                (x1, y1), (x2, y2) = pts[0], pts[-1]
+                mx, my = x1 + (x2 - x1) * frac, y1 + (y2 - y1) * frac
+                for dy in (6, 10, 14, -6, -10, -14):
+                    base.append((mx, my + dy))
+        for x, y in base + cands:
+            if self._label_clear(x - w / 2, y - 2.2, w, h):
+                self.edge_labels.append(
+                    self.rect(x - w / 2, y - 2.2, w, h, fill="#FFFFFF", stroke="none", sw=0)
+                    + self.text(x, y + 1.1, text, size=self.pt - 0.8, fill=color)
+                )
+                return
+        x, y = pt
+        self.edge_labels.append(
+            self.rect(x - w / 2, y - 2.2, w, h, fill="#FFFFFF", stroke="none", sw=0)
+            + self.text(x, y + 1.1, text, size=self.pt - 0.8, fill=color)
+        )
 
     def _edge_color(self, e: Edge) -> str:
         colors = {

@@ -9,6 +9,8 @@ description: 从论文材料生成可编辑、可追溯的科研实体—关系�
 
 固定案例是 **source-bound drawing workorder**，主材料为 figure03 的生物学来源。你要从原文的图注、正文段落和图中标签提取实体与关系，重画一张可编辑的关系示意图。
 
+推荐先走 `SKILL.md` 的“快速路径”：把实体/关系写成 `evidence.json`，用 `build.py --evidence ...` 一次完成布局、渲染、QA 和 `result.json`。只有需要手动坐标或子图时，才手写完整 `spec.json`。
+
 具体要求：
 
 - `figure_type` 用 `schematic`；有胞外/膜/胞内/细胞器层次时用 `compartments` 的 y 带。
