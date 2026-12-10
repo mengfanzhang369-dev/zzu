@@ -174,6 +174,7 @@ class Figure:
         self.edges: list[Edge] = []
         self.parts: list[str] = []
         self.edge_labels: list[str] = []
+        self.back_edges: set[int] = set()
         self.warnings: list[str] = []
         self._parse()
 
@@ -375,6 +376,7 @@ class Figure:
             if color.get(i, 0) == 0:
                 dfs(i)
 
+        self.back_edges = set(back)
         for _ in range(len(ids) + 1):
             changed = False
             for idx, e in enumerate(self.edges):
@@ -536,6 +538,22 @@ class Figure:
 
     def _edge_svg(self, e: Edge, idx: int, lane: int = 0) -> str:
         a, b = self.nodes[e.src], self.nodes[e.dst]
+        if idx in self.back_edges and e.src != e.dst:
+            color = self._edge_color(e)
+            ybase = max(a.y + a.h, b.y + b.h) + 7
+            x1, y1 = a.cx, a.y + a.h
+            x2, y2 = b.cx, b.y + b.h
+            d = f"M {num(x1)} {num(y1)} L {num(x1)} {num(ybase)} L {num(x2)} {num(ybase)} L {num(x2)} {num(y2)}"
+            s = self.path(d, color=color)
+            s += self._head(x2, y2, -90, 1, e.type, color)
+            if e.label:
+                self._edge_label_svg(e.label, (x2, ybase + 2), color, [(x1, ybase), (x2, ybase)])
+            src = e.source or {}
+            attrs = f' id="relation-{esc(e.id)}" data-type="{esc(e.type)}" data-from="{esc(e.src)}" data-to="{esc(e.dst)}" data-feedback="true"'
+            for k in ("page", "figure", "quote", "file", "table"):
+                if src.get(k) not in (None, ""):
+                    attrs += f' data-source-{k}="{esc(src.get(k))}"'
+            return f"<g{attrs}>{s}</g>"
         if e.type in ("contain", "part_of"):
             x1, y1, _ = self._anchor(a, b.cx, b.cy)
             x2, y2, _ = self._anchor(b, a.cx, a.cy)
