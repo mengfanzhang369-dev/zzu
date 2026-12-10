@@ -22,6 +22,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--outdir", default="/app/output")
     ap.add_argument("--plan", default=None)
+    ap.add_argument("--work", default="/app/work")
     ap.add_argument("--stem", default="deck")
     args = ap.parse_args()
 
@@ -92,10 +93,55 @@ def main() -> int:
     if os.path.exists(src_csv):
         with open(src_csv, encoding="utf-8") as f:
             n_src = max(0, sum(1 for _ in f) - 1)
-    content_slides = sum(1 for sp in plan.get("slides", []) if sp.get("layout") in ("bullets", "figure", "two_col", "table", "summary"))
+    content_slides = sum(1 for sp in plan.get("slides", []) if sp.get("layout") in ("bullets", "figure", "two_col", "table", "summary", "evidence_map"))
     qa["checks"]["provenance"] = {"ok": n_src > 0, "rows": n_src, "content_slides": content_slides}
     if content_slides and n_src == 0:
         qa["warnings"].append("no slide-level source locators were recorded")
+
+    unsourced = []
+    for i, sp in enumerate(plan.get("slides", []), 1):
+        if sp.get("layout") not in ("bullets", "figure", "two_col", "table", "summary"):
+            continue
+        has_src = bool(sp.get("source"))
+        for b in sp.get("bullets") or []:
+            if isinstance(b, dict) and (b.get("source") or b.get("page") or b.get("quote")):
+                has_src = True
+        for c in sp.get("cards") or []:
+            if isinstance(c, dict) and (c.get("source") or c.get("page") or c.get("quote")):
+                has_src = True
+        if not has_src:
+            unsourced.append({"slide": i, "title": str(sp.get("title", ""))[:40]})
+    qa["checks"]["slide_sources"] = {"ok": not unsourced, "unsourced_slides": unsourced}
+    if unsourced:
+        qa["warnings"].append(f"content slides without any source locator: {[u['slide'] for u in unsourced]}")
+
+    # ---- per-claim sourcing (evidence-driven decks) ----
+    per_bullet_unsourced = []
+    for i, sp in enumerate(plan.get("slides", []), 1):
+        if sp.get("layout") not in ("bullets", "figure", "two_col", "table", "summary"):
+            continue
+        for b in sp.get("bullets") or []:
+            if isinstance(b, dict) and not (b.get("source") or b.get("page") or b.get("quote")):
+                per_bullet_unsourced.append({"slide": i, "text": str(b.get("text", ""))[:40]})
+            elif not isinstance(b, dict):
+                per_bullet_unsourced.append({"slide": i, "text": str(b)[:40]})
+    qa["checks"]["per_claim_sources"] = {"ok": not per_bullet_unsourced, "unsourced_claims": per_bullet_unsourced}
+    if per_bullet_unsourced:
+        qa["fails"].append(f"content bullets without a source locator: {per_bullet_unsourced[:3]}")
+
+    # ---- evidence map ----
+    map_slides = [sp for sp in plan.get("slides", []) if sp.get("layout") == "evidence_map"]
+    if map_slides:
+        claims = map_slides[0].get("claims") or []
+        bad_strength = [c for c in claims if str(c.get("strength", "")).lower() not in ("direct", "indirect", "conflicting")]
+        qa["checks"]["evidence_map"] = {"ok": 4 <= len(claims) <= 6 and not bad_strength,
+                                         "claims": len(claims), "bad_strength": bad_strength}
+        if not 4 <= len(claims) <= 6:
+            qa["warnings"].append(f"evidence map has {len(claims)} claims (expected 4-6)")
+        if bad_strength:
+            qa["fails"].append(f"evidence map has invalid strengths: {bad_strength[:3]}")
+    else:
+        qa["checks"]["evidence_map"] = {"ok": False, "claims": 0, "bad_strength": []}
 
     small = []
     for i, sp in enumerate(plan.get("slides", []), 1):
@@ -103,6 +149,54 @@ def main() -> int:
             small.append(i)
     if small:
         qa["warnings"].append(f"slides with body text below 12 pt: {small}")
+
+    # ---- edit-instruction consistency ----
+    change_log_path = os.path.join(args.work, "change_log.json")
+    if os.path.exists(change_log_path):
+        clog = json.load(open(change_log_path, encoding="utf-8"))
+        pptx_text = "\n".join(texts)
+        missing_new, missing_kept, stale_deleted = [], [], []
+        for c in clog.get("changes", []):
+            action = c.get("action")
+            if action == "edit" and c.get("new") and str(c["new"]) not in pptx_text:
+                missing_new.append(c.get("new"))
+            if action == "add" and c.get("new") and str(c["new"]) not in pptx_text:
+                missing_new.append(c.get("new"))
+            if action == "delete" and c.get("old") and str(c["old"]) in pptx_text:
+                stale_deleted.append(c.get("old"))
+        for v in clog.get("unchanged", []):
+            if str(v) not in pptx_text:
+                missing_kept.append(v)
+        qa["checks"]["edit_consistency"] = {
+            "ok": not (missing_new or missing_kept or stale_deleted),
+            "new_values_missing": missing_new, "unchanged_missing": missing_kept,
+            "deleted_still_present": stale_deleted,
+        }
+        if missing_new:
+            qa["fails"].append(f"edited/added values missing from PPTX: {missing_new[:4]}")
+        if missing_kept:
+            qa["warnings"].append(f"unchanged values missing from PPTX: {missing_kept[:4]}")
+        if stale_deleted:
+            qa["warnings"].append(f"deleted page titles still present: {stale_deleted[:4]}")
+
+    # ---- stale placeholder detection ----
+    placeholder_pat = re.compile(r"(TODO|TBD|Lorem ipsum|Click to add|点击此处|待补|占位|XXX+|FIXME)", re.I)
+    stale_hits = []
+    for t in texts:
+        for m in placeholder_pat.finditer(t):
+            stale_hits.append(m.group(0))
+    qa["checks"]["stale_placeholders"] = {"ok": not stale_hits, "hits": list(dict.fromkeys(stale_hits))[:6]}
+    if stale_hits:
+        qa["fails"].append(f"stale placeholder text in deck: {list(dict.fromkeys(stale_hits))[:4]}")
+
+    # ---- template identity ----
+    tpl_path = os.path.join(args.work, "template_info.json")
+    if os.path.exists(tpl_path):
+        tinfo = json.load(open(tpl_path, encoding="utf-8"))
+        qa["checks"]["template"] = {"ok": True, "template": tinfo.get("template"),
+                                     "mode": tinfo.get("mode"), "source_slides": tinfo.get("source_slides")}
+    else:
+        qa["checks"]["template"] = {"ok": True, "template": None, "mode": "builtin"}
 
     qa["ok"] = not qa["fails"]
     qa["summary"] = "pass" if qa["ok"] and not qa["warnings"] else ("pass_with_warnings" if qa["ok"] else "fail")

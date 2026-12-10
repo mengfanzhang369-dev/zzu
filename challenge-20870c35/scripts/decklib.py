@@ -88,8 +88,15 @@ class DeckPlan:
         q = p if os.path.isabs(p) else os.path.join(self.base, p)
         return q if os.path.exists(q) else None
 
+    GRADE_COLORS = {"fact": "2E7D32", "direct": "2E7D32",
+                    "inference": "B26A00", "indirect": "B26A00",
+                    "uncertain": "B00020", "conflicting": "B00020"}
+    GRADE_LABELS = {"fact": "FACT", "direct": "DIRECT",
+                    "inference": "INFERENCE", "indirect": "INDIRECT",
+                    "uncertain": "UNCERTAIN", "conflicting": "CONFLICTING"}
+
     # ---------- primitives ----------
-    def _header(self, s: Slide, title: str, kicker: str = "") -> None:
+    def _header(self, s: Slide, title: str, kicker: str = "", grade: str = "") -> None:
         d = self.deck
         d.rect(s, 0, 0, d.W, 0.06, self.colors["accent1"])
         if kicker:
@@ -101,6 +108,9 @@ class DeckPlan:
         while size > 19 and text_w_in(title, size) > d.W - 1.2:
             size -= 1
         d.textbox(s, 0.55, y, d.W - 1.1, 0.85, [Paragraph(title, size, True, self.colors["dk1"])])
+        if grade in self.GRADE_COLORS:
+            gcol = self.GRADE_COLORS[grade]
+            d.textbox(s, d.W - 1.55, 0.28, 1.0, 0.3, [Paragraph(self.GRADE_LABELS[grade], 10.5, True, gcol, align="r")])
 
     def _footer(self, s: Slide, n: int) -> None:
         d = self.deck
@@ -180,14 +190,14 @@ class DeckPlan:
         if not ok:
             for i, chunk in enumerate(self._split_bullets(bullets, d.W - 1.2, body_h, size)):
                 s = Slide()
-                self._header(s, title + (" (cont.)" if i else ""), slide_spec.get("kicker", ""))
+                self._header(s, title + (" (cont.)" if i else ""), slide_spec.get("kicker", ""), slide_spec.get("grade", ""))
                 self._bullets(s, chunk, 0.62, body_top, d.W - 1.2, body_h, size)
                 self._footer(s, len(self.deck.slides) + 1)
                 d.slides.append(s)
                 self.slide_log.append({"layout": "bullets", "title": title, "split": i})
             return
         s = Slide()
-        self._header(s, title, slide_spec.get("kicker", ""))
+        self._header(s, title, slide_spec.get("kicker", ""), slide_spec.get("grade", ""))
         self._bullets(s, bullets, 0.62, body_top, d.W - 1.2, body_h, size)
         if takeaway:
             d.rect(s, 0.55, d.H - 1.02, d.W - 1.1, 0.62, self.colors["lt2"])
@@ -201,7 +211,7 @@ class DeckPlan:
         d = self.deck
         title = str(sp.get("title", ""))
         s = Slide()
-        self._header(s, title, sp.get("kicker", ""))
+        self._header(s, title, sp.get("kicker", ""), sp.get("grade", ""))
         img = self.image(sp.get("figure"))
         bullets = sp.get("bullets") or []
         caption = sp.get("caption", "")
@@ -241,7 +251,7 @@ class DeckPlan:
         d = self.deck
         s = Slide()
         title = str(sp.get("title", ""))
-        self._header(s, title, sp.get("kicker", ""))
+        self._header(s, title, sp.get("kicker", ""), sp.get("grade", ""))
         top, h = 1.35, d.H - 1.85
         left = sp.get("left") or {}
         right = sp.get("right") or {}
@@ -262,7 +272,7 @@ class DeckPlan:
         d = self.deck
         s = Slide()
         title = str(sp.get("title", ""))
-        self._header(s, title, sp.get("kicker", ""))
+        self._header(s, title, sp.get("kicker", ""), sp.get("grade", ""))
         tab = sp.get("table") or {}
         header = [str(x) for x in tab.get("header", [])]
         rows = [[str(c) for c in r] for r in tab.get("rows", [])]
@@ -276,11 +286,30 @@ class DeckPlan:
         d.slides.append(s)
         self.slide_log.append({"layout": "table", "title": title, "rows": len(rows)})
 
+    def add_evidence_map(self, sp: dict) -> None:
+        d = self.deck
+        s = Slide()
+        title = str(sp.get("title", "Evidence map"))
+        self._header(s, title, sp.get("kicker", "Evidence map"), sp.get("grade", ""))
+        claims = sp.get("claims") or []
+        claims = claims[:6]
+        header = ["Claim", "Evidence", "Strength"]
+        rows = [[str(c.get("claim", "")), str(c.get("evidence", "")), str(c.get("strength", "")).lower()]
+                for c in claims]
+        strength_colors = {2: {k: v for k, v in self.GRADE_COLORS.items() if k in ("direct", "indirect", "conflicting")}}
+        n = len(rows) + 1
+        h = min(d.H - 1.9, 0.62 * n)
+        d.table(s, 0.6, 1.45, d.W - 1.2, h, header, rows, size=float(sp.get("size", 11.5)),
+                cell_colors=strength_colors)
+        self._footer(s, len(d.slides) + 1)
+        d.slides.append(s)
+        self.slide_log.append({"layout": "evidence_map", "title": title, "claims": len(claims)})
+
     def add_summary(self, sp: dict) -> None:
         d = self.deck
         s = Slide()
         title = str(sp.get("title", "Summary"))
-        self._header(s, title, sp.get("kicker", ""))
+        self._header(s, title, sp.get("kicker", ""), sp.get("grade", ""))
         cards = sp.get("cards") or [{"heading": "", "text": b} for b in (sp.get("bullets") or [])]
         cards = cards[:4]
         n = max(1, len(cards))
@@ -325,6 +354,8 @@ class DeckPlan:
                 self.add_two_col(sp)
             elif layout == "table":
                 self.add_table(sp)
+            elif layout == "evidence_map":
+                self.add_evidence_map(sp)
             elif layout == "summary":
                 self.add_summary(sp)
             else:
