@@ -116,7 +116,7 @@ def main() -> int:
         "entities": manifest.get("entities"),
         "relations": manifest.get("relations"),
         "sources": manifest.get("provenance", []),
-        "uncertainty": qa.get("warnings", []),
+        "uncertainty": list(qa.get("warnings", [])) + list(spec.get("warnings", [])),
         "qa": qa,
         "change_log": manifest.get("steps", []),
         "unresolved_contract_fields": sorted(set(unresolved)),

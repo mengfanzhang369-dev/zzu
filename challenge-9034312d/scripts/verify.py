@@ -126,20 +126,119 @@ def main() -> int:
 
     legend_types = {str(x.get("type")) for x in (spec.get("legend") or []) if x.get("type")}
     relation_types = {str(r.get("type", "activate")) for r in spec.get("relations", [])}
-    if relation_types and not relation_types.issubset(legend_types) and not spec.get("legend"):
-        qa["warnings"].append(f"relation types without explicit legend: {sorted(relation_types - legend_types)}")
+    missing_legend = sorted(relation_types - legend_types)
+    qa["checks"]["legend_coverage"] = {"ok": not missing_legend, "relation_types": sorted(relation_types),
+                                       "legend_types": sorted(legend_types), "missing": missing_legend}
+    if missing_legend:
+        qa["warnings"].append(f"relation types without legend entry: {missing_legend}")
+
+    # every relation and entity should carry a source locator
+    unsourced_relations = [f"{r.get('from')}->{r.get('to')}" for r in spec.get("relations", [])
+                           if not (r.get("source") or {}).get("page") and not (r.get("source") or {}).get("quote")]
+    unsourced_entities = [str(e.get("label", e.get("id"))) for e in spec.get("entities", [])
+                          if not (e.get("source") or {}).get("page") and not (e.get("source") or {}).get("quote")]
+    qa["checks"]["provenance"] = {"ok": not (unsourced_relations or unsourced_entities),
+                                  "unsourced_relations": unsourced_relations, "unsourced_entities": unsourced_entities}
+    if unsourced_relations:
+        qa["fails"].append(f"relations without source locator: {unsourced_relations[:4]}")
+    if unsourced_entities:
+        qa["warnings"].append(f"entities without source locator: {unsourced_entities[:4]}")
+
+    # mechanism/pathway rendering: gene italic, complex/family dashed, feedback preserved
+    raw_svg = open(svg, encoding="utf-8").read()
+    gene_entities = [e.get("id") for e in spec.get("entities", [])
+                     if str(e.get("kind", "")).lower() == "gene" or e.get("italic")]
+    complex_entities = [e.get("id") for e in spec.get("entities", [])
+                        if str(e.get("kind", "")).lower() in ("complex", "family") or e.get("dash")]
+    italic_missing = [g for g in gene_entities if f'id="entity-{g}"' in raw_svg and 'font-style="italic"' not in raw_svg[raw_svg.find(f'id="entity-{g}"'):raw_svg.find(f'id="entity-{g}"') + 1200]]
+    dash_missing = [c for c in complex_entities if f'id="entity-{c}"' in raw_svg and "stroke-dasharray" not in raw_svg[raw_svg.find(f'id="entity-{c}"'):raw_svg.find(f'id="entity-{c}"') + 1200]]
+    qa["checks"]["mechanism_rendering"] = {"ok": not italic_missing and not dash_missing,
+                                           "gene_not_italic": italic_missing, "complex_not_dashed": dash_missing}
+    if italic_missing:
+        qa["warnings"].append(f"gene entities not italic: {italic_missing[:4]}")
+    if dash_missing:
+        qa["warnings"].append(f"complex/family entities not dashed: {dash_missing[:4]}")
+
+    # apparatus / workflow route: step numbering, sources, details, dashed branch edges
+    steps = spec.get("steps") or []
+    if steps:
+        unsourced_steps = [str(st.get("id", i + 1)) for i, st in enumerate(steps)
+                           if not (st.get("source") or {}).get("page") and not (st.get("source") or {}).get("quote")
+                           and not (st.get("source") or {}).get("file")]
+        empty_detail = [str(st.get("id", i + 1)) for i, st in enumerate(steps) if not str(st.get("detail", "")).strip()]
+        indices = [st.get("index", i + 1) for i, st in enumerate(steps)]
+        seq_ok = indices == list(range(1, len(steps) + 1))
+        dashed_edges = [e for st in steps for e in (st.get("edges") or [])
+                        if e.get("type") in ("transport", "feedback")]
+        missing_dash = [f"{st.get('id')}->{e.get('to')}" for st in steps for e in (st.get("edges") or [])
+                        if e.get("type") in ("transport", "feedback")
+                        and f'step-edge-{st.get("id", "")}' not in raw_svg]
+        qa["checks"]["route"] = {"ok": not (unsourced_steps or empty_detail or missing_dash) and seq_ok,
+                                 "unsourced_steps": unsourced_steps, "empty_detail": empty_detail,
+                                 "sequential": seq_ok, "dashed_branches_missing": missing_dash}
+        if unsourced_steps:
+            qa["warnings"].append(f"route steps without source locator: {unsourced_steps[:5]}")
+        if empty_detail:
+            qa["warnings"].append(f"route steps without parameter detail: {empty_detail[:5]}")
+        if not seq_ok:
+            qa["warnings"].append(f"route step numbering not sequential 1..N: {indices}")
+        if missing_dash:
+            qa["warnings"].append(f"transport/feedback branches not rendered dashed: {missing_dash[:5]}")
+
+    zones = spec.get("zones") or []
+    if zones:
+        required_text = []
+        unsourced = []
+        for z in zones:
+            zid = str(z.get("id", "zone"))
+            if z.get("heading"):
+                required_text.append(str(z["heading"]))
+            zone_has_source = bool(z.get("source"))
+            for b in z.get("bullets") or []:
+                item = b if isinstance(b, dict) else {"text": str(b)}
+                required_text.extend(str(item[k]) for k in ("title", "text") if item.get(k))
+                zone_has_source = zone_has_source or bool(item.get("source"))
+            for m in z.get("metrics") or []:
+                required_text.extend(str(m[k]) for k in ("value", "label") if m.get(k) is not None)
+                if not (m.get("source") or z.get("source")):
+                    unsourced.append(f"{zid}: metric {m.get('value', '')}")
+                zone_has_source = zone_has_source or bool(m.get("source"))
+            chart = z.get("chart") or {}
+            if chart:
+                required_text.extend(str(v) for v in (chart.get("labels") or []) + (chart.get("values") or []))
+                if not (chart.get("source") or z.get("source")):
+                    unsourced.append(f"{zid}: mini chart")
+                zone_has_source = zone_has_source or bool(chart.get("source"))
+            if not zone_has_source:
+                unsourced.append(f"{zid}: zone")
+        missing_zone_text = [t for t in required_text if re.sub(r"\s+", "", t) not in all_text_compact]
+        qa["checks"]["graphical_abstract"] = {"ok": not missing_zone_text and not unsourced,
+                                               "missing_text": missing_zone_text[:8],
+                                               "unsourced_items": unsourced}
+        if missing_zone_text:
+            qa["fails"].append(f"graphical abstract text missing: {missing_zone_text[:4]}")
+        if unsourced:
+            qa["warnings"].append(f"graphical abstract items without source: {unsourced[:5]}")
 
     series = spec.get("series") or (spec.get("chart") or {}).get("series") or []
+    chart_obj = spec.get("chart") or {}
     bad_series = []
+    has_err = False
     for s in series:
         ys = s.get("y") or []
-        xs = s.get("x") or (spec.get("chart") or {}).get("x") or []
+        xs = s.get("x") or chart_obj.get("x") or []
         if xs and len(xs) != len(ys):
             bad_series.append({"id": s.get("id", s.get("label")), "reason": f"x/y length {len(xs)}/{len(ys)}"})
         if any(isinstance(v, (int, float)) and (v != v or abs(v) == float("inf")) for v in ys):
             bad_series.append({"id": s.get("id", s.get("label")), "reason": "non-finite value"})
         if not (s.get("source") or {}).get("file") and not (s.get("source") or {}).get("table"):
             qa["warnings"].append(f"series {s.get('label', s.get('id'))} has no source file/table locator")
+        if s.get("yerr"):
+            has_err = True
+    if has_err and not (chart_obj.get("error_type") or all(s.get("error_type") for s in series if s.get("yerr"))):
+        qa["warnings"].append("error bars present but SD/SEM/CI type is not declared")
+    qa["checks"]["error_type"] = {"ok": not has_err or bool(chart_obj.get("error_type") or any(s.get("error_type") for s in series)),
+                                  "declared": chart_obj.get("error_type", "")}
     qa["checks"]["series"] = {"ok": not bad_series, "problems": bad_series}
     if bad_series:
         qa["fails"].append(f"invalid data series: {bad_series}")

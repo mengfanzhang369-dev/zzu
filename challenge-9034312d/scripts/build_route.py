@@ -44,10 +44,24 @@ PHASE_FILLS = {"input": "#F7FAFD", "prep": "#EEF3F9", "process": "#F2F6FB",
 
 def decorate(spec: dict, ev: dict) -> dict:
     steps = spec.get("steps") or []
+    warnings = []
+    ids = {str(st.get("id")) for st in steps if st.get("id") is not None}
     for i, st in enumerate(steps):
         st.setdefault("index", i + 1)
         if st.get("phase") in PHASE_FILLS and not st.get("fill"):
             st["fill"] = PHASE_FILLS[st["phase"]]
+        if not st.get("id"):
+            warnings.append(f"step {i + 1} has no id; branches cannot target it")
+        for e in st.get("edges") or []:
+            tgt = e.get("to")
+            if tgt is None:
+                warnings.append(f"step {st.get('id', i + 1)} has an edge without 'to'")
+            elif str(tgt) not in ids:
+                warnings.append(f"step {st.get('id', i + 1)} edge target '{tgt}' is not a known step id")
+        if st.get("phase") not in PHASE_FILLS:
+            warnings.append(f"step {st.get('id', i + 1)} phase '{st.get('phase')}' not in {sorted(PHASE_FILLS)}")
+    if warnings:
+        spec["warnings"] = list(dict.fromkeys(warnings))
     if not spec.get("caption") and ev.get("caption"):
         spec["caption"] = ev["caption"]
     return spec
