@@ -117,6 +117,8 @@ class DeckPlan:
         size = self.title_size
         while size > 19 and text_w_in(title, size) > d.W - 1.2:
             size -= 1
+        if text_w_in(title, size) > d.W - 1.2:
+            self.warnings.append(f"title still overflows at {size} pt floor: {title[:40]}")
         d.textbox(s, 0.55, y, d.W - 1.1, 0.85, [Paragraph(title, size, True, self.colors["dk1"])])
         if grade in self.GRADE_COLORS:
             gcol = self.GRADE_COLORS[grade]

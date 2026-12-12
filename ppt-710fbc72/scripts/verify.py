@@ -156,11 +156,20 @@ def main() -> int:
         qa["checks"]["evidence_map"] = {"ok": False, "claims": 0, "bad_strength": []}
 
     small = []
+    very_small = []
     for i, sp in enumerate(plan.get("slides", []), 1):
-        if float(sp.get("size", 17)) < 12:
+        if sp.get("layout") in ("title", "section"):
+            continue
+        sz = float(sp.get("size", 17))
+        if sz < 12:
+            very_small.append(i)
+        elif sz < 14:
             small.append(i)
+    qa["checks"]["body_font"] = {"ok": not very_small, "below_12pt": very_small, "below_14pt": small}
+    if very_small:
+        qa["fails"].append(f"body text below 12 pt hard floor: {very_small}")
     if small:
-        qa["warnings"].append(f"slides with body text below 12 pt: {small}")
+        qa["warnings"].append(f"body text below 14 pt (target >=14): {small}")
 
     # ---- edit-instruction consistency ----
     change_log_path = os.path.join(args.work, "change_log.json")
@@ -236,6 +245,35 @@ def main() -> int:
             qa["fails"].append(f"template accent1 not inherited: {out_accent} != {tpl_colors.get('accent1')}")
         if not size_ok:
             qa["warnings"].append(f"slide size differs from template: output {out_size} vs template {tpl_size}")
+        # font inheritance: output theme major latin should match template latin
+        tpl_font = (theme.get("fonts") or {}).get("latin")
+        out_font = None
+        try:
+            with zipfile.ZipFile(pptx) as z:
+                xml = z.read("ppt/theme/theme1.xml").decode("utf-8", "replace")
+                fm = re.search(r'<a:majorFont>.*?<a:latin typeface="([^"]+)"', xml, re.S)
+                out_font = fm.group(1) if fm else None
+        except Exception:  # noqa: BLE001
+            pass
+        font_ok = (not tpl_font) or (out_font and out_font.lower() == tpl_font.lower())
+        qa["checks"]["font_inheritance"] = {"ok": font_ok, "template_font": tpl_font, "output_font": out_font}
+        if not font_ok:
+            qa["warnings"].append(f"template font not inherited: {out_font} != {tpl_font}")
+        # accent overuse: count accent1/accent2 filled shapes across slides
+        accent_hits = 0
+        try:
+            with zipfile.ZipFile(pptx) as z:
+                for n in sorted([n for n in z.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)]):
+                    xml = z.read(n).decode("utf-8", "replace")
+                    for ac in (tpl_colors.get("accent1"), tpl_colors.get("accent2")):
+                        if ac:
+                            accent_hits += len(re.findall(re.escape(ac), xml, re.I))
+        except Exception:  # noqa: BLE001
+            pass
+        accent_ok = accent_hits <= 2 * len(slides)
+        qa["checks"]["accent_usage"] = {"ok": accent_ok, "accent_shape_hits": accent_hits}
+        if not accent_ok:
+            qa["warnings"].append(f"accent color used in {accent_hits} shapes; keep to 1-2 focal points per slide")
         dk1, lt1 = tpl_colors.get("dk1"), tpl_colors.get("lt1")
         if dk1 and lt1:
             diff = abs(_luminance(dk1) - _luminance(lt1))
