@@ -113,6 +113,8 @@ def validate(ev: dict, source_texts: list[str], plan: dict, warnings: list[str])
                 warnings.append(f"edit on page {e.get('page')}: old value {old!r} not found in source deck")
             if new and new not in target:
                 warnings.append(f"edit on page {e.get('page')}: new value {new!r} not present in final plan")
+            if old and new and old != new and not (e.get("source") or e.get("page")):
+                warnings.append(f"edit on page {e.get('page')}: value change {old!r}->{new!r} has no source locator")
         elif action == "keep":
             idx = int(e.get("page") or 0) - 1
             title = str(e.get("title", ""))
@@ -126,6 +128,8 @@ def validate(ev: dict, source_texts: list[str], plan: dict, warnings: list[str])
             title = str(e.get("title", ""))
             if title and title in target:
                 warnings.append(f"deleted page {e.get('page')} title {title!r} still present in final plan")
+            if title and title not in src_all:
+                warnings.append(f"deleted page {e.get('page')} title {title!r} not found in source deck")
     for val in ev.get("unchanged") or []:
         if str(val) not in target:
             warnings.append(f"unchanged value {val!r} missing from final plan")

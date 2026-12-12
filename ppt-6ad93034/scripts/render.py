@@ -51,7 +51,7 @@ def main() -> int:
     if not slides:
         problems.append("plan has no slides")
     for i, sp in enumerate(slides, 1):
-        if sp.get("layout", "bullets") not in ("title", "section", "bullets", "figure", "two_col", "table", "summary"):
+        if sp.get("layout", "bullets") not in ("title", "section", "bullets", "figure", "two_col", "table", "summary", "evidence_map"):
             sp["layout"] = "bullets"
         if sp.get("layout") not in ("title", "section") and not sp.get("title"):
             problems.append(f"slide {i}: missing title")
@@ -109,18 +109,31 @@ def main() -> int:
             if isinstance(b, dict):
                 for k in ("source", "page", "quote"):
                     if b.get(k):
-                        sources.append({"slide": i, "text": str(b.get("text", ""))[:120], "source": b[k]})
+                        sources.append({"slide": i, "text": str(b.get("text", ""))[:120], "source": b[k],
+                                        "grade": b.get("grade", "")})
+        for side in ("left", "right"):
+            for b in (sp.get(side) or {}).get("bullets", []) or []:
+                if isinstance(b, dict):
+                    for k in ("source", "page", "quote"):
+                        if b.get(k):
+                            sources.append({"slide": i, "text": str(b.get("text", ""))[:120], "source": b[k],
+                                            "grade": b.get("grade", "")})
         for c in sp.get("cards", []) or []:
             if isinstance(c, dict):
                 for k in ("source", "page", "quote"):
                     if c.get(k):
-                        sources.append({"slide": i, "text": str(c.get("heading", "")) + " " + str(c.get("text", ""))[:100], "source": c[k]})
+                        sources.append({"slide": i, "text": str(c.get("heading", "")) + " " + str(c.get("text", ""))[:100],
+                                        "source": c[k], "grade": c.get("grade", "")})
         if sp.get("source"):
-            sources.append({"slide": i, "text": title, "source": sp["source"]})
+            sources.append({"slide": i, "text": title, "source": sp["source"], "grade": sp.get("grade", "")})
+        if sp.get("layout") == "evidence_map":
+            for c in sp.get("claims", []) or []:
+                sources.append({"slide": i, "text": f"{c.get('claim', '')} — {c.get('evidence', '')}"[:120],
+                                "source": c.get("source", ""), "grade": c.get("strength", "")})
     with open(os.path.join(args.outdir, "outline.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(outline) + "\n")
     with open(os.path.join(args.outdir, "slide_sources.csv"), "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["slide", "text", "source"])
+        w = csv.DictWriter(f, fieldnames=["slide", "text", "source", "grade"])
         w.writeheader()
         w.writerows(sources)
     manifest["slide_sources"] = sources

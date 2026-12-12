@@ -171,14 +171,18 @@ class Deck:
         slide.shapes.append(sp)
 
     def table(self, slide: Slide, x, y, w, h, header: list[str], rows: list[list[str]],
-              size: float = 12, header_fill: str | None = None) -> None:
+              size: float = 12, header_fill: str | None = None,
+              cell_colors: dict[int, dict[str, str]] | None = None) -> None:
         sid = len(slide.shapes) + 2
         ncol = max(1, len(header) or max((len(r) for r in rows), default=1))
         colw = w / ncol
         header_fill = header_fill or self.colors.get("accent1", "2F4B6E")
+        cell_colors = cell_colors or {}
         trs = []
 
-        def cell(text, bold=False, fill=None, color="222222"):
+        def cell(text, bold=False, fill=None, color="222222", j=None):
+            if j is not None:
+                color = cell_colors.get(j, {}).get(str(text), color)
             fill_xml = f'<a:solidFill><a:srgbClr val="{fill}"/></a:solidFill>' if fill else "<a:noFill/>"
             return (
                 f'<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="l"/>'
@@ -192,7 +196,7 @@ class Deck:
         trs.append(f'<a:tr h="{emu(h/max(1,len(rows)+1))}">' + "".join(cell(c, True, header_fill, "FFFFFF") for c in header) + "</a:tr>")
         for i, r in enumerate(rows):
             fill = "F3F6FA" if i % 2 == 0 else None
-            trs.append(f'<a:tr h="{emu(h/max(1,len(rows)+1))}">' + "".join(cell(str(c), False, fill) for c in r) + "</a:tr>")
+            trs.append(f'<a:tr h="{emu(h/max(1,len(rows)+1))}">' + "".join(cell(str(c), False, fill, j=j) for j, c in enumerate(r)) + "</a:tr>")
         grid = "".join(f'<a:gridCol w="{emu(colw)}"/>' for _ in range(ncol))
         sp = (
             f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{sid}" name="Table {sid}"/>'
