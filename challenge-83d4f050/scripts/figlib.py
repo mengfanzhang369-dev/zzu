@@ -746,39 +746,143 @@ class Figure:
         box_w = (self.W - 2 * self.margin - gap * (cols - 1)) / cols
         box_h = float(self.style.get("step_height_mm", 24))
         top = self.margin + 2
-        for i, st in enumerate(steps):
+
+        def step_rect(i: int) -> tuple[float, float, float, float]:
             r, c = divmod(i, cols)
             if r % 2 == 1:
                 c = cols - 1 - c
-            x = self.margin + c * (box_w + gap)
-            y = top + r * (box_h + 12)
+            return (self.margin + c * (box_w + gap), top + r * (box_h + 12), box_w, box_h)
+
+        # name -> step index for edge routing
+        name2idx: dict[str, int] = {}
+        for i, st in enumerate(steps):
+            if st.get("id") is not None:
+                name2idx[str(st["id"])] = i
+            if st.get("label"):
+                name2idx.setdefault(str(st.get("label")), i)
+
+        CLEAR = 4.0
+
+        def auto_sides(i: int, j: int) -> tuple[str, str]:
+            x1, y1, w1, h1 = step_rect(i)
+            x2, y2, w2, h2 = step_rect(j)
+            dx = (x2 + w2 / 2) - (x1 + w1 / 2)
+            dy = (y2 + h2 / 2) - (y1 + h1 / 2)
+            if abs(dy) < h1 * 0.6:
+                return ("right", "left") if dx > 0 else ("left", "right")
+            if abs(dx) < w1 * 0.6:
+                return ("down", "up") if dy > 0 else ("up", "down")
+            return ("down", "up") if dy > 0 else ("up", "down")
+
+        def side_pt(x, y, w, h, side):
+            return {
+                "right": (x + w, y + h / 2), "left": (x, y + h / 2),
+                "down": (x + w / 2, y + h), "up": (x + w / 2, y),
+            }[side]
+
+        def edge_path(i: int, j: int, from_side: str, to_side: str) -> tuple[str, float, float, float]:
+            """Orthogonal route that only travels through row/column gutters."""
+            x1, y1, w1, h1 = step_rect(i)
+            x2, y2, w2, h2 = step_rect(j)
+            p1 = side_pt(x1, y1, w1, h1, from_side)
+            p2 = side_pt(x2, y2, w2, h2, to_side)
+            if from_side in ("left", "right") and to_side in ("left", "right"):
+                if abs(p1[1] - p2[1]) < 0.1:
+                    pts = [p1, p2]
+                else:
+                    xg = p1[0] + CLEAR if from_side == "right" else p1[0] - CLEAR
+                    pts = [p1, (xg, p1[1]), (xg, p2[1]), p2]
+            elif from_side in ("down", "up") and to_side in ("down", "up"):
+                if abs(p1[0] - p2[0]) < 0.1:
+                    pts = [p1, p2]
+                else:
+                    gy = y1 + h1 + CLEAR if from_side == "down" else y1 - CLEAR
+                    pts = [p1, (p1[0], gy), (p2[0], gy), p2]
+            elif from_side in ("down", "up"):
+                gy = y1 + h1 + CLEAR if from_side == "down" else y1 - CLEAR
+                xg = x2 - CLEAR if to_side == "left" else x2 + w2 + CLEAR
+                pts = [p1, (p1[0], gy), (xg, gy), (xg, p2[1]), p2]
+            else:
+                xg = x1 + w1 + CLEAR if from_side == "right" else x1 - CLEAR
+                gy = y2 - CLEAR if to_side == "up" else y2 + h2 + CLEAR
+                pts = [p1, (xg, p1[1]), (xg, gy), (p2[0], gy), p2]
+            clean = [pts[0]]
+            for pt in pts[1:]:
+                if abs(pt[0] - clean[-1][0]) > 0.05 or abs(pt[1] - clean[-1][1]) > 0.05:
+                    clean.append(pt)
+            d = "M " + " L ".join(f"{num(x)} {num(y)}" for x, y in clean)
+            hx, hy = clean[-1]
+            px, py = clean[-2] if len(clean) > 1 else (hx - 1, hy)
+            ang = math.degrees(math.atan2(hy - py, hx - px))
+            return d, hx, hy, ang
+
+        for i, st in enumerate(steps):
+            x, y, bw, bh = step_rect(i)
+            r, c = divmod(i, cols)
+            if r % 2 == 1:
+                c = cols - 1 - c
             s = st.get("source", {}) or {}
             attrs = f' id="step-{esc(st.get("id", i+1))}"'
-            for k in ("page", "quote", "figure"):
-                if s.get(k):
-                    attrs += f' data-source-{k}="{esc(s.get(k))}"'
+            for k2 in ("page", "quote", "figure"):
+                if s.get(k2):
+                    attrs += f' data-source-{k2}="{esc(s.get(k2))}"'
+            fill = st.get("fill")
+            if not fill:
+                phase = str(st.get("phase", "")).lower()
+                fills = {"input": "#F7FAFD", "prep": "#EEF3F9", "process": "#F2F6FB",
+                         "measure": "#FDF0E6", "output": "#EAF5E9"}
+                fill = fills.get(phase, "#F2F6FB")
             out.append(f"<g{attrs}>")
-            out.append(self.rect(x, y, box_w, box_h, fill=st.get("fill", "#F2F6FB"), stroke="#5B7894", rx=2))
+            out.append(self.rect(x, y, bw, bh, fill=fill, stroke="#5B7894", rx=2))
             out.append(f'<circle cx="{num(x+6)}" cy="{num(y+6)}" r="3.4" fill="{self.palette[0]}"/>')
             out.append(self.text(x + 6, y + 7.2, str(st.get("index", i + 1)), size=self.pt, fill="#FFFFFF", weight="bold"))
             out.append(self.text(x + 11.5, y + 7.2, st.get("label", ""), size=self.pt, anchor="start", weight="bold"))
             detail = st.get("detail", "")
-            lines = wrap_text(detail, box_w - 5, self.pt - 1)[:5]
+            lines = wrap_text(detail, bw - 5, self.pt - 1)[:6]
             ty = y + 13.5
             for ln in lines:
                 out.append(self.text(x + 3, ty, ln, size=self.pt - 1, anchor="start", fill="#333333"))
                 ty += (self.pt - 1) * MM_PER_PT * 1.3
             out.append("</g>")
+            # explicit edges first
+            done_edges = set()
+            for j, e in enumerate(st.get("edges", []) or []):
+                tgt = e.get("to")
+                k = name2idx.get(str(tgt)) if tgt is not None else None
+                if k is None or k == i:
+                    continue
+                fs = str(e.get("from_side", "auto"))
+                ts = str(e.get("to_side", "auto"))
+                if fs == "auto" or ts == "auto":
+                    afs, ats = auto_sides(i, k)
+                    fs = afs if fs == "auto" else fs
+                    ts = ats if ts == "auto" else ts
+                d, hx, hy, ang = edge_path(i, k, fs, ts)
+                x1_, y1_, w1_, h1_ = step_rect(i)
+                p1 = side_pt(x1_, y1_, w1_, h1_, fs)
+                color = self._edge_color(Edge("", "", "", str(e.get("type", "flow"))))
+                dash = "2,1.6" if e.get("type") in ("transport", "feedback") else None
+                out.append(f'<g id="step-edge-{esc(st.get("id", i+1))}-{j}" data-type="{esc(str(e.get("type", "flow")))}">'
+                           + self.path(d, color=color, dash=dash)
+                           + self._head(hx, hy, ang, 1, str(e.get("type", "flow")), color) + "</g>")
+                if e.get("label"):
+                    mx, my = (p1[0] + hx) / 2, (p1[1] + hy) / 2
+                    self._edge_label_svg(str(e["label"]), (mx, my), color, [p1, (hx, hy)])
+                done_edges.add((i, k))
+            # default serpentine arrow
             if i < n - 1:
-                if c < cols - 1 and (i + 1) // cols == r:
-                    ax1, ax2 = x + box_w, x + box_w + gap
-                    out.append(self.path(f"M {num(ax1+1)} {num(y+box_h/2)} H {num(ax2-1)}"))
-                    out.append(self._head(ax2 - 1, y + box_h / 2, 0, 1, "flow", self.palette[0]))
-                elif r < rows - 1:
-                    ax = x + box_w / 2
-                    out.append(self.path(f"M {num(ax)} {num(y+box_h+1)} V {num(y+box_h+6)} H {num(self.margin+box_w/2)} V {num(y+box_h+11)}"))
-                    out.append(self._head(self.margin + box_w / 2, y + box_h + 11, 90, 1, "flow", self.palette[0]))
+                k = i + 1
+                if (i, k) in done_edges:
+                    continue
+                fs, ts = auto_sides(i, k)
+                d, hx, hy, ang = edge_path(i, k, fs, ts)
+                out.append(self.path(d))
+                out.append(self._head(hx, hy, ang, 1, "flow", self.palette[0]))
         out.append("</g>")
+        if self.edge_labels:
+            out.append('<g id="edge-labels">')
+            out.extend(self.edge_labels)
+            out.append("</g>")
         out.extend(self._legend_svg())
         self.H = max(self.H, top + rows * (box_h + 12) + 8)
         return out
@@ -922,31 +1026,120 @@ class Figure:
         if not zones:
             return out
         n = len(zones)
-        gap = 7.0
-        w = (self.W - 2 * self.margin - gap * (n - 1)) / n
-        top = self.margin + 2
-        h = self.H - top - self.margin - 6
+        title = str(self.spec.get("title") or "")
+        top = self.margin + (13 if title else 2)
+        if title:
+            out.append(self.text(self.margin, self.margin + 4.8, title, size=self.title_pt + 1,
+                                 anchor="start", weight="bold", fill="#172B3A"))
+            out.append(self.line(self.margin, self.margin + 8, self.W - self.margin,
+                                 self.margin + 8, color="#D6E0E8", sw=0.6))
+        h = self.H - top - self.margin - 2
+        gap = float(self.style.get("zone_gap_mm", 5.0))
+        weights = [float(z.get("width", 1)) for z in zones]
+        total_weight = sum(weights) or n
+        widths = [(self.W - 2 * self.margin - gap * (n - 1)) * w / total_weight for w in weights]
+        x = self.margin
         for i, z in enumerate(zones):
-            x = self.margin + i * (w + gap)
+            w = widths[i]
             color = z.get("color", self.palette[i % len(self.palette)])
-            out.append(f'<g id="zone-{esc(z.get("id", i+1))}">')
-            out.append(self.rect(x, top, w, h, fill=z.get("fill", "#F7FAFD"), stroke=color, rx=3))
-            out.append(self.rect(x, top, w, 9, fill=color, stroke="none", rx=3))
-            out.append(self.text(x + w / 2, top + 6.2, z.get("heading", ""), size=self.pt + 1, fill="#FFFFFF", weight="bold"))
+            src = z.get("source", {}) or {}
+            attrs = f' id="zone-{esc(z.get("id", i+1))}" data-role="{esc(z.get("role", ""))}"'
+            for k in ("page", "figure", "quote", "file", "table"):
+                if src.get(k) not in (None, ""):
+                    attrs += f' data-source-{k}="{esc(src.get(k))}"'
+            out.append(f"<g{attrs}>")
+            out.append(self.rect(x, top, w, h, fill=z.get("fill", "#F8FAFC"), stroke="#D8E1E8", sw=0.6, rx=2.5))
+            out.append(self.rect(x, top, w, 9, fill=color, stroke="none", sw=0, rx=2.5))
+            out.append(self.text(x + 3, top + 6.1, z.get("heading", ""), size=self.pt + 0.8,
+                                 fill="#FFFFFF", anchor="start", weight="bold"))
             ty = top + 15
             if z.get("big"):
-                out.append(self.text(x + w / 2, ty + 6, str(z["big"]), size=self.pt + 10, fill=color, weight="bold"))
-                ty += 13
-            for b in z.get("bullets") or []:
-                for j, ln in enumerate(wrap_text("• " + str(b), w - 5, self.pt - 0.8)):
-                    out.append(self.text(x + 2.5, ty, ln, size=self.pt - 0.8, anchor="start", fill="#222222"))
-                    ty += (self.pt - 0.8) * MM_PER_PT * 1.3
-                ty += 1
+                out.append(self.text(x + 3, ty + 2, str(z["big"]), size=self.pt + 8,
+                                     fill=color, weight="bold", anchor="start"))
+                ty += 12
+            if z.get("lead"):
+                for ln in wrap_text(str(z["lead"]), w - 6, self.pt + 0.2):
+                    out.append(self.text(x + 3, ty, ln, size=self.pt + 0.2, anchor="start",
+                                         fill="#172B3A", weight="bold"))
+                    ty += (self.pt + 0.2) * MM_PER_PT * 1.35
+                ty += 1.5
+            for bi, b in enumerate(z.get("bullets") or []):
+                item = b if isinstance(b, dict) else {"text": str(b)}
+                bsrc = item.get("source", {}) or {}
+                battrs = f' id="zone-{esc(z.get("id", i+1))}-bullet-{bi+1}"'
+                for k in ("page", "figure", "quote", "file", "table"):
+                    if bsrc.get(k) not in (None, ""):
+                        battrs += f' data-source-{k}="{esc(bsrc.get(k))}"'
+                out.append(f"<g{battrs}>")
+                out.append(f'<circle cx="{num(x+3.8)}" cy="{num(ty-1.1)}" r="0.8" fill="{color}"/>')
+                head = str(item.get("title") or "")
+                body = str(item.get("text") or item.get("detail") or "")
+                if head:
+                    out.append(self.text(x + 6, ty, head, size=self.pt - 0.1, anchor="start",
+                                         fill="#172B3A", weight="bold"))
+                    ty += self.pt * MM_PER_PT * 1.3
+                for ln in wrap_text(body, w - 9, self.pt - 0.35):
+                    out.append(self.text(x + 6, ty, ln, size=self.pt - 0.35, anchor="start", fill="#2B3A46"))
+                    ty += (self.pt - 0.35) * MM_PER_PT * 1.3
+                out.append("</g>")
+                ty += 1.5
+            metrics = z.get("metrics") or []
+            if metrics:
+                cols = min(2, len(metrics))
+                cell_w = (w - 6 - 2 * (cols - 1)) / cols
+                cell_h = 18.0
+                for mi, m in enumerate(metrics):
+                    row, col = divmod(mi, cols)
+                    mx = x + 3 + col * (cell_w + 2)
+                    my = ty + row * (cell_h + 2)
+                    msrc = m.get("source", {}) or {}
+                    mattrs = f' id="metric-{esc(z.get("id", i+1))}-{mi+1}"'
+                    for k in ("page", "figure", "quote", "file", "table"):
+                        if msrc.get(k) not in (None, ""):
+                            mattrs += f' data-source-{k}="{esc(msrc.get(k))}"'
+                    out.append(f"<g{mattrs}>")
+                    out.append(self.rect(mx, my, cell_w, cell_h, fill="#FFFFFF", stroke="#D8E1E8", sw=0.45, rx=1.5))
+                    out.append(self.text(mx + cell_w / 2, my + 7.2, str(m.get("value", "")),
+                                         size=self.pt + 4.5, fill=color, weight="bold"))
+                    for li, ln in enumerate(wrap_text(str(m.get("label", "")), cell_w - 2, self.pt - 1.0)[:2]):
+                        out.append(self.text(mx + cell_w / 2, my + 12.0 + li * 2.7, ln,
+                                             size=self.pt - 1.0, fill="#3D4C59"))
+                    out.append("</g>")
+                ty += ((len(metrics) + cols - 1) // cols) * (cell_h + 2) + 1
+            chart = z.get("chart") or {}
+            labels = chart.get("labels") or []
+            values = chart.get("values") or []
+            if labels and values and len(labels) == len(values):
+                ch = min(31.0, max(22.0, top + h - ty - 4))
+                cx0, cx1 = x + 6, x + w - 4
+                base = ty + ch - 5
+                ctop = ty + 5
+                vmax = max(abs(float(v)) for v in values) or 1.0
+                out.append(f'<g id="mini-chart-{esc(z.get("id", i+1))}">')
+                out.append(self.line(cx0, base, cx1, base, color="#93A4B2", sw=0.55))
+                bw = min(9.0, (cx1 - cx0) / (len(values) * 2.2))
+                csrc = chart.get("source", {}) or {}
+                for ci, (lab, val) in enumerate(zip(labels, values)):
+                    xc = cx0 + (cx1 - cx0) * (ci + 0.5) / len(values)
+                    bh = max(0.8, (base - ctop) * abs(float(val)) / vmax)
+                    cfill = (chart.get("colors") or ["#9AA9B5", color])[ci % len(chart.get("colors") or ["#9AA9B5", color])]
+                    out.append(f'<g id="mini-bar-{ci+1}" data-value="{esc(val)}"'
+                               + (f' data-source-page="{esc(csrc.get("page"))}"' if csrc.get("page") not in (None, "") else "")
+                               + '>')
+                    out.append(self.rect(xc - bw / 2, base - bh, bw, bh, fill=cfill, stroke="none", sw=0, rx=0.7))
+                    out.append(self.text(xc, base - bh - 1.2, str(val), size=self.pt - 0.8, fill="#263746"))
+                    out.append(self.text(xc, base + 3.4, str(lab), size=self.pt - 1.0, fill="#3D4C59"))
+                    out.append("</g>")
+                out.append("</g>")
+                ty = base + 6
+            if ty > top + h - 1:
+                self.warnings.append(f"zone {z.get('id', i+1)} content exceeds panel by {ty-(top+h):.1f} mm")
             out.append("</g>")
             if i < n - 1:
-                ax = x + w + gap / 2
-                out.append(self.path(f"M {num(x+w+1)} {num(top+h/2)} H {num(x+w+gap-1)}", color="#555555", sw=1.0))
-                out.append(self._head(x + w + gap - 1, top + h / 2, 0, 1, "flow", "#555555"))
+                ay = top + h / 2
+                out.append(self.path(f"M {num(x+w+0.8)} {num(ay)} H {num(x+w+gap-0.8)}", color="#6D7E8C", sw=0.8))
+                out.append(self._head(x + w + gap - 0.8, ay, 0, 1, "flow", "#6D7E8C"))
+            x += w + gap
         out.append("</g>")
         return out
 
@@ -968,6 +1161,29 @@ def render_file(spec_path: str, out_svg: str) -> dict[str, Any]:
         prov.append({"element": n.id, "element_type": "entity", "label": n.label, "kind": n.kind, **{f"source_{k}": v for k, v in (n.source or {}).items() if v not in (None, "")}})
     for e in fig.edges:
         prov.append({"element": e.id, "element_type": "relation", "label": f"{e.src}->{e.dst} ({e.type})", "kind": e.type, **{f"source_{k}": v for k, v in (e.source or {}).items() if v not in (None, "")}})
+    for i, st in enumerate(fig.spec.get("steps") or []):
+        prov.append({"element": str(st.get("id", i + 1)), "element_type": "step", "label": st.get("label", ""), "kind": st.get("phase", "step"),
+                     **{f"source_{k}": v for k, v in (st.get("source") or {}).items() if v not in (None, "")}})
     for s in (fig.spec.get("series") or []):
         prov.append({"element": s.get("id", ""), "element_type": "series", "label": s.get("label", ""), "kind": s.get("chart", "bar"), **{f"source_{k}": v for k, v in (s.get("source") or {}).items() if v not in (None, "")}})
+    for zi, z in enumerate(fig.spec.get("zones") or []):
+        zid = str(z.get("id", zi + 1))
+        role = str(z.get("role", "zone"))
+        prov.append({"element": zid, "element_type": "zone", "label": z.get("heading", ""), "kind": role,
+                     **{f"source_{k}": v for k, v in (z.get("source") or {}).items() if v not in (None, "")}})
+        for bi, b in enumerate(z.get("bullets") or []):
+            item = b if isinstance(b, dict) else {"text": str(b)}
+            label = " — ".join(str(item.get(k)) for k in ("title", "text") if item.get(k))
+            prov.append({"element": f"{zid}-bullet-{bi+1}", "element_type": "zone_bullet", "label": label, "kind": role,
+                         **{f"source_{k}": v for k, v in (item.get("source") or {}).items() if v not in (None, "")}})
+        for mi, m in enumerate(z.get("metrics") or []):
+            prov.append({"element": f"{zid}-metric-{mi+1}", "element_type": "metric",
+                         "label": f"{m.get('value', '')} {m.get('label', '')}".strip(), "kind": role,
+                         **{f"source_{k}": v for k, v in (m.get("source") or {}).items() if v not in (None, "")}})
+        chart = z.get("chart") or {}
+        if chart:
+            prov.append({"element": f"{zid}-chart", "element_type": "mini_chart",
+                         "label": "; ".join(f"{a}={b}" for a, b in zip(chart.get("labels") or [], chart.get("values") or [])),
+                         "kind": role,
+                         **{f"source_{k}": v for k, v in (chart.get("source") or {}).items() if v not in (None, "")}})
     return {"svg": out_svg, "width_mm": fig.W, "height_mm": fig.H, "entities": len(fig.nodes), "relations": len(fig.edges), "warnings": fig.warnings, "provenance": prov}

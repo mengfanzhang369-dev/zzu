@@ -32,12 +32,23 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 TYPE_ALIASES = {
     "activates": "activate", "activation": "activate", "促进": "activate", "激活": "activate",
+    "upregulates": "activate", "up-regulates": "activate", "upregulation": "activate", "上调": "activate",
+    "induces": "activate", "promotes": "activate", "recruits": "activate", "stimulates": "activate",
     "inhibits": "inhibit", "inhibition": "inhibit", "represses": "inhibit", "抑制": "inhibit",
-    "binds": "bind", "binding": "bind", "结合": "bind",
+    "downregulates": "inhibit", "down-regulates": "inhibit", "downregulation": "inhibit", "下调": "inhibit",
+    "blocks": "inhibit", "suppresses": "inhibit", "antagonizes": "inhibit", "阻断": "inhibit",
+    "binds": "bind", "binding": "bind", "结合": "bind", "interacts": "bind", "interacts with": "bind",
+    "associates": "bind", "association": "bind",
     "modifies": "modify", "phosphorylates": "modify", "修饰": "modify", "磷酸化": "modify",
-    "transports": "transport", "transport": "transport", "转运": "transport",
-    "flow": "flow", "promotes": "activate", "recruits": "activate",
+    "ubiquitinates": "modify", "methylates": "modify", "acetylates": "modify", "glycosylates": "modify",
+    "dephosphorylates": "modify", "cleaves": "modify", "hydrolyzes": "modify",
+    "transports": "transport", "transport": "transport", "转运": "transport", "translocates": "transport",
+    "converts": "modify", "conversion": "modify", "催化": "modify", "catalyzes": "modify",
+    "flow": "flow", "requires": "require", "mediates": "activate",
 }
+
+KNOWN_TYPES = {"activate", "inhibit", "bind", "modify", "transport", "flow", "contain", "part_of",
+               "promote", "translate", "require", "secretion", "flow_dashed"}
 
 DEFAULT_BANDS = [
     ("extracellular", "Extracellular", 12, 34, "#F7FAFD"),
@@ -103,21 +114,31 @@ def normalize(ev: dict) -> dict:
         })
     ids = {e["id"] for e in ents}
     rels = []
+    warnings = []
     for r in ev.get("relations") or []:
         a, b = str(r.get("from") or ""), str(r.get("to") or "")
         if a not in ids or b not in ids:
+            warnings.append(f"relation {a}->{b} dropped: unknown entity id")
             continue
         t = str(r.get("type") or "activate").strip()
         t = TYPE_ALIASES.get(t.lower(), t)
+        if t not in KNOWN_TYPES:
+            warnings.append(f"relation {a}->{b} has unrecognized type {t!r}")
+        if not (r.get("source") or {}).get("page") and not (r.get("source") or {}).get("quote"):
+            warnings.append(f"relation {a}->{b} lacks a source locator")
         rels.append({"id": r.get("id") or f"r{len(rels)+1}", "from": a, "to": b,
                      "type": t, "label": r.get("label", ""), "modification": r.get("modification", ""),
                      "source": r.get("source") or {}})
-    return {"entities": ents, "relations": rels}
+    for e in ents:
+        if not (e.get("source") or {}).get("page") and not (e.get("source") or {}).get("quote"):
+            warnings.append(f"entity {e.get('label', e.get('id'))} lacks a source locator")
+    return {"entities": ents, "relations": rels, "warnings": warnings}
 
 
 def build_spec(ev: dict) -> dict:
     norm = normalize(ev)
     ents, rels = norm["entities"], norm["relations"]
+    warnings = norm.get("warnings", [])
     ftype = str(ev.get("figure_type") or "schematic")
     width = float(ev.get("width_mm") or 180)
     height = float(ev.get("height_mm") or (134 if any(e.get("compartment") for e in ents) else 110))
@@ -132,6 +153,7 @@ def build_spec(ev: dict) -> dict:
         "entities": ents,
         "relations": rels,
         "legend": ev.get("legend") or [],
+        "warnings": warnings,
     }
     comps = ev.get("compartments")
     if comps:
@@ -176,8 +198,8 @@ def main() -> int:
     with open(spec_path, "w", encoding="utf-8") as f:
         json.dump(spec, f, ensure_ascii=False, indent=2)
     print(json.dumps({"spec": spec_path, "entities": len(spec["entities"]),
-                      "relations": len(spec["relations"]), "compartments": len(spec.get("compartments") or [])},
-                     ensure_ascii=False))
+                      "relations": len(spec["relations"]), "compartments": len(spec.get("compartments") or []),
+                      "warnings": spec.get("warnings", [])}, ensure_ascii=False))
 
     steps = [
         [sys.executable, os.path.join(HERE, "render.py"), spec_path, "--outdir", args.outdir, "--stem", args.stem],
