@@ -126,8 +126,58 @@ def main() -> int:
 
     legend_types = {str(x.get("type")) for x in (spec.get("legend") or []) if x.get("type")}
     relation_types = {str(r.get("type", "activate")) for r in spec.get("relations", [])}
-    if relation_types and not relation_types.issubset(legend_types) and not spec.get("legend"):
-        qa["warnings"].append(f"relation types without explicit legend: {sorted(relation_types - legend_types)}")
+    missing_legend = sorted(relation_types - legend_types)
+    qa["checks"]["legend_coverage"] = {"ok": not missing_legend, "relation_types": sorted(relation_types),
+                                       "legend_types": sorted(legend_types), "missing": missing_legend}
+    if missing_legend:
+        qa["warnings"].append(f"relation types without legend entry: {missing_legend}")
+
+    # every relation and entity should carry a source locator
+    unsourced_relations = [f"{r.get('from')}->{r.get('to')}" for r in spec.get("relations", [])
+                           if not (r.get("source") or {}).get("page") and not (r.get("source") or {}).get("quote")]
+    unsourced_entities = [str(e.get("label", e.get("id"))) for e in spec.get("entities", [])
+                          if not (e.get("source") or {}).get("page") and not (e.get("source") or {}).get("quote")]
+    qa["checks"]["provenance"] = {"ok": not (unsourced_relations or unsourced_entities),
+                                  "unsourced_relations": unsourced_relations, "unsourced_entities": unsourced_entities}
+    if unsourced_relations:
+        qa["fails"].append(f"relations without source locator: {unsourced_relations[:4]}")
+    if unsourced_entities:
+        qa["warnings"].append(f"entities without source locator: {unsourced_entities[:4]}")
+
+    zones = spec.get("zones") or []
+    if zones:
+        required_text = []
+        unsourced = []
+        for z in zones:
+            zid = str(z.get("id", "zone"))
+            if z.get("heading"):
+                required_text.append(str(z["heading"]))
+            zone_has_source = bool(z.get("source"))
+            for b in z.get("bullets") or []:
+                item = b if isinstance(b, dict) else {"text": str(b)}
+                required_text.extend(str(item[k]) for k in ("title", "text") if item.get(k))
+                zone_has_source = zone_has_source or bool(item.get("source"))
+            for m in z.get("metrics") or []:
+                required_text.extend(str(m[k]) for k in ("value", "label") if m.get(k) is not None)
+                if not (m.get("source") or z.get("source")):
+                    unsourced.append(f"{zid}: metric {m.get('value', '')}")
+                zone_has_source = zone_has_source or bool(m.get("source"))
+            chart = z.get("chart") or {}
+            if chart:
+                required_text.extend(str(v) for v in (chart.get("labels") or []) + (chart.get("values") or []))
+                if not (chart.get("source") or z.get("source")):
+                    unsourced.append(f"{zid}: mini chart")
+                zone_has_source = zone_has_source or bool(chart.get("source"))
+            if not zone_has_source:
+                unsourced.append(f"{zid}: zone")
+        missing_zone_text = [t for t in required_text if re.sub(r"\s+", "", t) not in all_text_compact]
+        qa["checks"]["graphical_abstract"] = {"ok": not missing_zone_text and not unsourced,
+                                               "missing_text": missing_zone_text[:8],
+                                               "unsourced_items": unsourced}
+        if missing_zone_text:
+            qa["fails"].append(f"graphical abstract text missing: {missing_zone_text[:4]}")
+        if unsourced:
+            qa["warnings"].append(f"graphical abstract items without source: {unsourced[:5]}")
 
     series = spec.get("series") or (spec.get("chart") or {}).get("series") or []
     bad_series = []
