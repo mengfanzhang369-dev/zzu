@@ -21,7 +21,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from chart_from_csv import num, read_table  # noqa: E402
 
-ERR_RE = re.compile(r"(^|_)(sd|sem|se|std|err|error|ci)(_|$)", re.I)
+ERR_RE = re.compile(r"(^|_)(sd|sem|se|std|err|error|ci)(_|$)|\(?\s*(sd|sem|se|std|err|error|ci)\s*\)?$", re.I)
+
+ERR_TYPE = {
+    "sd": "SD", "std": "SD", "err": "SD", "error": "SD",
+    "sem": "SEM", "se": "SEM",
+    "ci": "CI",
+}
 
 
 def numeric_ratio(values: list[str]) -> float:
@@ -42,6 +48,14 @@ def strip_unit(name: str) -> str:
 
 def is_err(name: str) -> bool:
     return bool(ERR_RE.search(name))
+
+
+def err_type_of(name: str) -> str:
+    m = re.search(r"(^|_)(sd|sem|se|std|err|error|ci)(_|$)|\(?\s*(sd|sem|se|std|err|error|ci)\s*\)?$", str(name), re.I)
+    if not m:
+        return ""
+    key = (m.group(2) or m.group(4) or "").lower()
+    return ERR_TYPE.get(key, "")
 
 
 def build_spec(header, rows, args) -> dict:
@@ -84,8 +98,13 @@ def build_spec(header, rows, args) -> dict:
             ecol = err_cols[k]
         else:
             base = strip_unit(col)
-            for cand in (f"{base}_sd", f"{base}_sem", f"{base}_se", f"{base}_std", f"{base}_err",
-                         f"{col}_sd", f"{col}_sem", f"{col}_err"):
+            candidates = []
+            for suffix in ("_sd", "_sem", "_se", "_std", "_err", "_ci",
+                           " (sd)", " (sem)", " (se)", " (std)", " (ci)", " (err)",
+                           f"_{col}_sd", f"_{col}_sem", f"_{col}_err"):
+                candidates.append(f"{base}{suffix}")
+            candidates += [f"{base} (SD)", f"{base} (SEM)", f"{base} (SE)", f"{base} (CI)"]
+            for cand in candidates:
                 if cand in idx:
                     ecol = cand
                     break
@@ -93,6 +112,7 @@ def build_spec(header, rows, args) -> dict:
             s["yerr"] = [num(r[idx[ecol]]) if idx[ecol] < len(r) else None for r in rows]
             if ecol not in s["source"]["columns"]:
                 s["source"]["columns"].append(ecol)
+            s["error_type"] = err_type_of(ecol)
         series.append(s)
 
     units = sorted({unit_of(c) for c in y_cols if unit_of(c)})
@@ -115,13 +135,19 @@ def build_spec(header, rows, args) -> dict:
     }
     if args.error_type:
         chart["error_type"] = args.error_type
+    else:
+        detected = {s.get("error_type") for s in series if s.get("error_type")}
+        if len(detected) == 1:
+            chart["error_type"] = detected.pop()
+        elif detected:
+            chart["error_type"] = "/".join(sorted(detected))
     if args.significance:
         chart["significance"] = json.loads(args.significance)
     caption = args.caption
     if not caption:
         caption = f"{ylabel or 'Value'} by {args.xlabel or x}"
-        if args.error_type:
-            caption += f"; error bars, {args.error_type}"
+        if chart.get("error_type"):
+            caption += f"; error bars, {chart['error_type']}"
     return {
         "schema": "scifig/1.0",
         "figure_type": "data_chart",
