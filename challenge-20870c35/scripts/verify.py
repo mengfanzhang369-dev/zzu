@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -45,7 +46,7 @@ def main() -> int:
             texts = []
             for s in slides:
                 xml = z.read(s).decode("utf-8", "replace")
-                texts.append(" ".join(re.findall(r"<a:t>(.*?)</a:t>", xml, re.S)))
+                texts.append(" ".join(html.unescape(t) for t in re.findall(r"<a:t>(.*?)</a:t>", xml, re.S)))
             media = [n for n in names if n.startswith("ppt/media/")]
             qa["checks"]["package"] = {"ok": bad is None, "parts": len(names), "slides": len(slides), "media": len(media), "bad_member": bad}
             if bad:
@@ -139,12 +140,19 @@ def main() -> int:
     if map_slides:
         claims = map_slides[0].get("claims") or []
         bad_strength = [c for c in claims if str(c.get("strength", "")).lower() not in ("direct", "indirect", "conflicting")]
-        qa["checks"]["evidence_map"] = {"ok": 4 <= len(claims) <= 6 and not bad_strength,
-                                         "claims": len(claims), "bad_strength": bad_strength}
+        map_plan_index = next(i for i, sp in enumerate(plan.get("slides", [])) if sp.get("layout") == "evidence_map")
+        map_text = texts[map_plan_index] if map_plan_index < len(texts) else ""
+        missing_rows = [str(c.get("claim", ""))[:40] for c in claims
+                        if str(c.get("claim", "")) not in map_text or str(c.get("evidence", "")) not in map_text]
+        qa["checks"]["evidence_map"] = {"ok": 4 <= len(claims) <= 6 and not bad_strength and not missing_rows,
+                                         "claims": len(claims), "bad_strength": bad_strength,
+                                         "missing_rows": missing_rows}
         if not 4 <= len(claims) <= 6:
             qa["warnings"].append(f"evidence map has {len(claims)} claims (expected 4-6)")
         if bad_strength:
             qa["fails"].append(f"evidence map has invalid strengths: {bad_strength[:3]}")
+        if missing_rows:
+            qa["fails"].append(f"evidence-map rows missing from PPTX text: {missing_rows[:3]}")
     else:
         qa["checks"]["evidence_map"] = {"ok": False, "claims": 0, "bad_strength": []}
 

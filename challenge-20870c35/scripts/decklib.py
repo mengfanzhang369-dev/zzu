@@ -298,9 +298,10 @@ class DeckPlan:
                 for c in claims]
         strength_colors = {2: {k: v for k, v in self.GRADE_COLORS.items() if k in ("direct", "indirect", "conflicting")}}
         n = len(rows) + 1
-        h = min(d.H - 1.9, 0.62 * n)
-        d.table(s, 0.6, 1.45, d.W - 1.2, h, header, rows, size=float(sp.get("size", 11.5)),
-                cell_colors=strength_colors)
+        dense = any(len(str(c.get("claim", ""))) > 40 or len(str(c.get("evidence", ""))) > 40 for c in claims)
+        h = min(d.H - 1.9, (0.82 if dense else 0.68) * n)
+        d.table(s, 0.6, 1.45, d.W - 1.2, h, header, rows, size=float(sp.get("size", 12)),
+                cell_colors=strength_colors, col_widths=[0.38, 0.47, 0.15])
         self._footer(s, len(d.slides) + 1)
         d.slides.append(s)
         self.slide_log.append({"layout": "evidence_map", "title": title, "claims": len(claims)})

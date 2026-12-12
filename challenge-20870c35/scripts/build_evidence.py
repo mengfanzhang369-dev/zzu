@@ -21,6 +21,10 @@ GRADES = {"fact", "inference", "uncertain"}
 STRENGTHS = {"direct", "indirect", "conflicting"}
 
 
+def norm_source(value) -> str:
+    return re.sub(r"\s+", "", str(value or "")).lower()
+
+
 def _bullets(items):
     out = []
     for b in items or []:
@@ -73,6 +77,8 @@ def validate(ev: dict, slides: list[dict], claims: list[dict], warnings: list[st
     sig_warn = []
     sig_pat = re.compile(r"(significant|significantly|显著)", re.I)
     ev_pat = re.compile(r"(p\s*[<=>]\s*0?\.\d+|CI|95%|置信|n\s*=|样本量|OR\s*=|HR\s*=)", re.I)
+    source_grades = {}
+    summary_cards = []
     for i, sp in enumerate(slides, 1):
         if sp.get("layout") not in content_layouts:
             continue
@@ -82,11 +88,18 @@ def validate(ev: dict, slides: list[dict], claims: list[dict], warnings: list[st
             bad_grade.append({"slide": i, "grade": sp["grade"]})
         if sp.get("layout") in ("bullets", "figure", "two_col", "table") and not sp.get("grade"):
             warnings.append(f"slide {i} has no fact/inference/uncertain grade")
+        if sp.get("layout") != "summary" and sp.get("source"):
+            source_grades.setdefault(norm_source(sp.get("source")), set()).add(str(sp.get("grade") or ""))
+        if sp.get("layout") == "summary":
+            summary_cards.extend(sp.get("cards") or [])
         for b in sp.get("bullets", []) or []:
             if not isinstance(b, dict):
                 unsourced.append({"slide": i, "text": str(b)[:40]})
                 continue
             has_src = bool(b.get("source") or b.get("page") or b.get("quote"))
+            if has_src and sp.get("layout") != "summary":
+                locator = b.get("source") or b.get("page") or b.get("quote")
+                source_grades.setdefault(norm_source(locator), set()).add(str(b.get("grade") or sp.get("grade") or ""))
             if not has_src:
                 unsourced.append({"slide": i, "text": str(b.get("text", ""))[:40]})
             if b.get("grade") and b["grade"] not in GRADES:
@@ -105,6 +118,7 @@ def validate(ev: dict, slides: list[dict], claims: list[dict], warnings: list[st
     duplicates = sorted({c for c in claim_texts if c and claim_texts.count(c) > 1})
     if duplicates:
         warnings.append(f"duplicate evidence-map claims: {duplicates[:3]}")
+    body_compact = norm_source(body_text(slides))
     for c in claims:
         if not str(c.get("claim", "")).strip() or not str(c.get("evidence", "")).strip() or not str(c.get("source", "")).strip():
             warnings.append("each evidence-map row needs claim, evidence and source")
@@ -112,8 +126,18 @@ def validate(ev: dict, slides: list[dict], claims: list[dict], warnings: list[st
             warnings.append(f"direct claim has non-causal evidence: {c.get('claim', '')[:40]!r}")
         if c.get("strength") not in STRENGTHS:
             warnings.append(f"claim {c.get('claim', '')[:30]!r} has invalid strength {c.get('strength')!r}")
-        if c.get("source") and c["source"] not in body_text(slides) and c.get("claim", "") not in body_text(slides):
-            warnings.append(f"evidence-map claim not found in body: {c.get('claim', '')[:40]!r}")
+        src_key = norm_source(c.get("source"))
+        grades = source_grades.get(src_key, set())
+        if src_key and src_key not in source_grades and norm_source(c.get("claim")) not in body_compact:
+            warnings.append(f"evidence-map source is not used by body evidence: {c.get('claim', '')[:40]!r}")
+        if c.get("strength") == "direct" and grades and "fact" not in grades:
+            warnings.append(f"direct claim is supported only by non-fact body evidence: {c.get('claim', '')[:40]!r}")
+    for card in summary_cards:
+        src_key = norm_source(card.get("source"))
+        if not src_key:
+            warnings.append(f"conclusion card has no evidence source: {str(card.get('text', ''))[:40]!r}")
+        elif src_key not in source_grades:
+            warnings.append(f"conclusion card is not backed by earlier body evidence: {str(card.get('text', ''))[:40]!r}")
 
 
 def main() -> int:

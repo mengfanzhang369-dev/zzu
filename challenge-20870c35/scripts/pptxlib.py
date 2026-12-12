@@ -172,10 +172,15 @@ class Deck:
 
     def table(self, slide: Slide, x, y, w, h, header: list[str], rows: list[list[str]],
               size: float = 12, header_fill: str | None = None,
-              cell_colors: dict[int, dict[str, str]] | None = None) -> None:
+              cell_colors: dict[int, dict[str, str]] | None = None,
+              col_widths: list[float] | None = None) -> None:
         sid = len(slide.shapes) + 2
         ncol = max(1, len(header) or max((len(r) for r in rows), default=1))
-        colw = w / ncol
+        if col_widths and len(col_widths) == ncol and sum(col_widths) > 0:
+            total = sum(col_widths)
+            widths = [w * value / total for value in col_widths]
+        else:
+            widths = [w / ncol] * ncol
         header_fill = header_fill or self.colors.get("accent1", "2F4B6E")
         cell_colors = cell_colors or {}
         trs = []
@@ -197,7 +202,7 @@ class Deck:
         for i, r in enumerate(rows):
             fill = "F3F6FA" if i % 2 == 0 else None
             trs.append(f'<a:tr h="{emu(h/max(1,len(rows)+1))}">' + "".join(cell(str(c), False, fill, j=j) for j, c in enumerate(r)) + "</a:tr>")
-        grid = "".join(f'<a:gridCol w="{emu(colw)}"/>' for _ in range(ncol))
+        grid = "".join(f'<a:gridCol w="{emu(colw)}"/>' for colw in widths)
         sp = (
             f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{sid}" name="Table {sid}"/>'
             f'<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>'
