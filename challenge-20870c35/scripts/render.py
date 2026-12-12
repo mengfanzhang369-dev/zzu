@@ -111,6 +111,13 @@ def main() -> int:
                     if b.get(k):
                         sources.append({"slide": i, "text": str(b.get("text", ""))[:120], "source": b[k],
                                         "grade": b.get("grade", "")})
+        for side in ("left", "right"):
+            for b in (sp.get(side) or {}).get("bullets", []) or []:
+                if isinstance(b, dict):
+                    for k in ("source", "page", "quote"):
+                        if b.get(k):
+                            sources.append({"slide": i, "text": str(b.get("text", ""))[:120], "source": b[k],
+                                            "grade": b.get("grade", "")})
         for c in sp.get("cards", []) or []:
             if isinstance(c, dict):
                 for k in ("source", "page", "quote"):
