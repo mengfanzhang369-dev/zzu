@@ -73,7 +73,6 @@ def validate(ev: dict, slides: list[dict], claims: list[dict], warnings: list[st
     sig_warn = []
     sig_pat = re.compile(r"(significant|significantly|显著)", re.I)
     ev_pat = re.compile(r"(p\s*[<=>]\s*0?\.\d+|CI|95%|置信|n\s*=|样本量|OR\s*=|HR\s*=)", re.I)
-    missing_grade = []
     for i, sp in enumerate(slides, 1):
         if sp.get("layout") not in content_layouts:
             continue
@@ -81,8 +80,8 @@ def validate(ev: dict, slides: list[dict], claims: list[dict], warnings: list[st
             continue
         if sp.get("grade") and sp["grade"] not in GRADES:
             bad_grade.append({"slide": i, "grade": sp["grade"]})
-        if not sp.get("grade") and sp.get("layout") in ("bullets", "figure", "two_col", "table"):
-            missing_grade.append({"slide": i, "title": str(sp.get("title", ""))[:40]})
+        if sp.get("layout") in ("bullets", "figure", "two_col", "table") and not sp.get("grade"):
+            warnings.append(f"slide {i} has no fact/inference/uncertain grade")
         for b in sp.get("bullets", []) or []:
             if not isinstance(b, dict):
                 unsourced.append({"slide": i, "text": str(b)[:40]})
@@ -98,13 +97,19 @@ def validate(ev: dict, slides: list[dict], claims: list[dict], warnings: list[st
         warnings.append(f"{len(unsourced)} content bullet(s) lack a source locator")
     if bad_grade:
         warnings.append(f"invalid grade values: {[g['grade'] for g in bad_grade][:5]}")
-    if missing_grade:
-        warnings.append(f"content slides without a fact/inference/uncertain grade: {[g['title'] for g in missing_grade][:5]}")
     if sig_warn:
         warnings.append(f"significance wording without p/CI/n: {[s['text'] for s in sig_warn][:3]}")
     if not 4 <= len(claims) <= 6:
         warnings.append(f"evidence map has {len(claims)} claims; expected 4-6")
+    claim_texts = [str(c.get("claim", "")).strip() for c in claims]
+    duplicates = sorted({c for c in claim_texts if c and claim_texts.count(c) > 1})
+    if duplicates:
+        warnings.append(f"duplicate evidence-map claims: {duplicates[:3]}")
     for c in claims:
+        if not str(c.get("claim", "")).strip() or not str(c.get("evidence", "")).strip() or not str(c.get("source", "")).strip():
+            warnings.append("each evidence-map row needs claim, evidence and source")
+        if c.get("strength") == "direct" and re.search(r"association only|no causal|未验证|仅相关", str(c.get("evidence", "")), re.I):
+            warnings.append(f"direct claim has non-causal evidence: {c.get('claim', '')[:40]!r}")
         if c.get("strength") not in STRENGTHS:
             warnings.append(f"claim {c.get('claim', '')[:30]!r} has invalid strength {c.get('strength')!r}")
         if c.get("source") and c["source"] not in body_text(slides) and c.get("claim", "") not in body_text(slides):

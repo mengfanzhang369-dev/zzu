@@ -91,6 +91,11 @@ def validate(ev: dict, slides: list[dict], theme: dict, warnings: list[str]) -> 
         n_words = len(re.findall(r"\S+", title))
         if sp.get("layout") not in ("title", "section") and (n_words > 12 or len(title) > 90):
             warnings.append(f"slide {i} title has {n_words} words / {len(title)} chars; rewrite to <=12 words")
+        if sp.get("layout") not in ("title", "section"):
+            if float(sp.get("size") or 17) < 14:
+                warnings.append(f"slide {i} body font is below 14 pt")
+            if not any(sp.get(k) for k in ("bullets", "cards", "table", "figure", "left", "right")):
+                warnings.append(f"slide {i} has no body content")
     # contrast between theme text (dk1) and background (lt1)
     dk1 = theme.get("colors", {}).get("dk1")
     lt1 = theme.get("colors", {}).get("lt1")
@@ -116,15 +121,22 @@ def main() -> int:
     warnings: list[str] = []
     template = resolve(base, ev.get("template") or "")
     mode = ev.get("template_mode", "replace")
+    if ev.get("template") and not template:
+        warnings.append(f"template file not found: {ev.get('template')}")
     theme = extract_theme(template) if template else {}
     slides = [_slide(s) for s in (ev.get("slides") or [])]
+    for i, sp in enumerate(slides, 1):
+        if sp.get("figure") and not resolve(base, str(sp["figure"])):
+            warnings.append(f"slide {i} figure file not found: {sp['figure']}")
     validate(ev, slides, theme, warnings)
 
+    tpl_size = theme.get("slide_size_in")
+    canvas = ev.get("canvas") or ({"width_in": tpl_size[0], "height_in": tpl_size[1]} if tpl_size else {"width_in": 13.333, "height_in": 7.5})
     plan = {
         "schema": "deckplan/1.0",
         "meta": {"title": ev.get("title", ""), "authors": ev.get("authors", ""), "venue": ev.get("venue", "")},
         "theme": ev.get("theme") or {},
-        "canvas": ev.get("canvas") or {"width_in": 13.333, "height_in": 7.5},
+        "canvas": canvas,
         "slides": slides or [{"layout": "title"}],
     }
     if template:

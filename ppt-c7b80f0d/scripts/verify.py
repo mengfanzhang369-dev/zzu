@@ -102,9 +102,13 @@ def main() -> int:
         with open(src_csv, encoding="utf-8") as f:
             n_src = max(0, sum(1 for _ in f) - 1)
     content_slides = sum(1 for sp in plan.get("slides", []) if sp.get("layout") in ("bullets", "figure", "two_col", "table", "summary", "evidence_map"))
-    qa["checks"]["provenance"] = {"ok": n_src > 0, "rows": n_src, "content_slides": content_slides}
+    n_bullets = sum(len(sp.get("bullets") or []) for sp in plan.get("slides", [])
+                    if sp.get("layout") in ("bullets", "figure", "two_col", "table", "summary"))
+    qa["checks"]["provenance"] = {"ok": n_src > 0, "rows": n_src, "content_slides": content_slides, "content_bullets": n_bullets}
     if content_slides and n_src == 0:
         qa["warnings"].append("no slide-level source locators were recorded")
+    if n_bullets and n_src < n_bullets:
+        qa["warnings"].append(f"slide_sources.csv has {n_src} rows for {n_bullets} content bullets")
 
     unsourced = []
     for i, sp in enumerate(plan.get("slides", []), 1):
@@ -155,6 +159,18 @@ def main() -> int:
     else:
         qa["checks"]["evidence_map"] = {"ok": False, "claims": 0, "bad_strength": []}
 
+    # inference slides must be visibly marked
+    inference_unmarked = []
+    for i, sp in enumerate(plan.get("slides", []), 1):
+        if str(sp.get("grade", "")).lower() != "inference":
+            continue
+        slide_text = texts[i - 1] if i - 1 < len(texts) else ""
+        if not re.search(r"inference|推断", slide_text, re.I):
+            inference_unmarked.append(i)
+    qa["checks"]["inference_marked"] = {"ok": not inference_unmarked, "unmarked": inference_unmarked}
+    if inference_unmarked:
+        qa["warnings"].append(f"inference slides not visibly marked: {inference_unmarked[:5]}")
+
     small = []
     very_small = []
     for i, sp in enumerate(plan.get("slides", []), 1):
@@ -176,7 +192,7 @@ def main() -> int:
     if os.path.exists(change_log_path):
         clog = json.load(open(change_log_path, encoding="utf-8"))
         pptx_text = "\n".join(texts)
-        missing_new, missing_kept, stale_deleted = [], [], []
+        missing_new, missing_kept, stale_deleted, lingering_old = [], [], [], []
         for c in clog.get("changes", []):
             action = c.get("action")
             if action == "edit" and c.get("new") and str(c["new"]) not in pptx_text:
@@ -185,13 +201,17 @@ def main() -> int:
                 missing_new.append(c.get("new"))
             if action == "delete" and c.get("old") and str(c["old"]) in pptx_text:
                 stale_deleted.append(c.get("old"))
+            if action == "edit" and c.get("old") and c.get("new"):
+                old, new = str(c["old"]), str(c["new"])
+                if old != new and old not in new and old in pptx_text:
+                    lingering_old.append(old)
         for v in clog.get("unchanged", []):
             if str(v) not in pptx_text:
                 missing_kept.append(v)
         qa["checks"]["edit_consistency"] = {
-            "ok": not (missing_new or missing_kept or stale_deleted),
+            "ok": not (missing_new or missing_kept or stale_deleted or lingering_old),
             "new_values_missing": missing_new, "unchanged_missing": missing_kept,
-            "deleted_still_present": stale_deleted,
+            "deleted_still_present": stale_deleted, "old_values_lingering": lingering_old,
         }
         if missing_new:
             qa["fails"].append(f"edited/added values missing from PPTX: {missing_new[:4]}")
@@ -199,6 +219,8 @@ def main() -> int:
             qa["warnings"].append(f"unchanged values missing from PPTX: {missing_kept[:4]}")
         if stale_deleted:
             qa["warnings"].append(f"deleted page titles still present: {stale_deleted[:4]}")
+        if lingering_old:
+            qa["warnings"].append(f"edited old values still present in PPTX: {lingering_old[:4]}")
 
     # ---- stale placeholder detection ----
     placeholder_pat = re.compile(r"(TODO|TBD|Lorem ipsum|Click to add|点击此处|待补|占位|XXX+|FIXME)", re.I)

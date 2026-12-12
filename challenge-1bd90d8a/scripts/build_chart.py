@@ -162,6 +162,7 @@ def build_spec(header, rows, args) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--table", required=True)
+    ap.add_argument("--sheet", default="", help="XLSX worksheet name or 1-based index")
     ap.add_argument("--x", default="")
     ap.add_argument("--y", default="")
     ap.add_argument("--err", default="")
@@ -185,8 +186,15 @@ def main() -> int:
 
     os.makedirs(args.work, exist_ok=True)
     os.makedirs(args.outdir, exist_ok=True)
-    header, rows = read_table(args.table)
+    header, rows = read_table(args.table, args.sheet)
     spec = build_spec(header, rows, args)
+    missing = []
+    for s in spec["chart"]["series"]:
+        for i, v in enumerate(s.get("y") or []):
+            if v is None:
+                missing.append(f"{s.get('label')}: row {i + 2}")
+    if missing:
+        spec["warnings"] = [f"missing or non-numeric values left empty: {', '.join(missing[:12])}"]
     spec_path = os.path.join(args.work, "spec.json")
     with open(spec_path, "w", encoding="utf-8") as f:
         json.dump(spec, f, ensure_ascii=False, indent=2)

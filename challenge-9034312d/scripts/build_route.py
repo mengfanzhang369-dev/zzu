@@ -46,6 +46,10 @@ def decorate(spec: dict, ev: dict) -> dict:
     steps = spec.get("steps") or []
     warnings = []
     ids = {str(st.get("id")) for st in steps if st.get("id") is not None}
+    raw_ids = [str(st.get("id")) for st in steps if st.get("id") is not None]
+    duplicates = sorted({x for x in raw_ids if raw_ids.count(x) > 1})
+    if duplicates:
+        warnings.append(f"duplicate step ids make branch targets ambiguous: {duplicates}")
     for i, st in enumerate(steps):
         st.setdefault("index", i + 1)
         if st.get("phase") in PHASE_FILLS and not st.get("fill"):

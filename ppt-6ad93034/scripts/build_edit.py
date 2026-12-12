@@ -103,17 +103,22 @@ def validate(ev: dict, source_texts: list[str], plan: dict, warnings: list[str])
     src_all = "\n".join(source_texts)
     target = plan_text(plan)
     edits = ev.get("edits") or []
+    if edits and not source_texts:
+        warnings.append("edit instructions were provided but the source deck could not be read")
     # map edit page -> which source slide (1-based) it refers to
     kept_titles = []
     for e in edits:
         action = str(e.get("action", ""))
+        page = int(e.get("page") or 0)
+        if action in ("edit", "keep", "delete") and not 1 <= page <= len(source_texts):
+            warnings.append(f"{action} page {page} is outside the source deck (1-{len(source_texts)})")
         if action == "edit":
             old, new = str(e.get("from", "")), str(e.get("to", ""))
             if old and old not in src_all:
                 warnings.append(f"edit on page {e.get('page')}: old value {old!r} not found in source deck")
             if new and new not in target:
                 warnings.append(f"edit on page {e.get('page')}: new value {new!r} not present in final plan")
-            if old and new and old != new and not (e.get("source") or e.get("page")):
+            if old and new and old != new and not e.get("source"):
                 warnings.append(f"edit on page {e.get('page')}: value change {old!r}->{new!r} has no source locator")
         elif action == "keep":
             idx = int(e.get("page") or 0) - 1
@@ -124,6 +129,8 @@ def validate(ev: dict, source_texts: list[str], plan: dict, warnings: list[str])
         elif action == "add":
             if e.get("title") and str(e["title"]) not in target:
                 warnings.append(f"added page title {e.get('title')!r} not present in final plan")
+            if not e.get("source"):
+                warnings.append(f"added page {e.get('title')!r} has no evidence source")
         elif action == "delete":
             title = str(e.get("title", ""))
             if title and title in target:
@@ -131,6 +138,8 @@ def validate(ev: dict, source_texts: list[str], plan: dict, warnings: list[str])
             if title and title not in src_all:
                 warnings.append(f"deleted page {e.get('page')} title {title!r} not found in source deck")
     for val in ev.get("unchanged") or []:
+        if source_texts and str(val) not in src_all:
+            warnings.append(f"unchanged value {val!r} was not found in the source deck")
         if str(val) not in target:
             warnings.append(f"unchanged value {val!r} missing from final plan")
 

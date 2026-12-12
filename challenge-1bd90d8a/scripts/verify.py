@@ -144,10 +144,61 @@ def main() -> int:
     if unsourced_entities:
         qa["warnings"].append(f"entities without source locator: {unsourced_entities[:4]}")
 
+    # mechanism/pathway rendering: gene italic, complex/family dashed, feedback preserved
+    raw_svg = open(svg, encoding="utf-8").read()
+    gene_entities = [e.get("id") for e in spec.get("entities", [])
+                     if str(e.get("kind", "")).lower() == "gene" or e.get("italic")]
+    complex_entities = [e.get("id") for e in spec.get("entities", [])
+                        if str(e.get("kind", "")).lower() in ("complex", "family") or e.get("dash")]
+    italic_missing = [g for g in gene_entities if f'id="entity-{g}"' in raw_svg and 'font-style="italic"' not in raw_svg[raw_svg.find(f'id="entity-{g}"'):raw_svg.find(f'id="entity-{g}"') + 1200]]
+    dash_missing = [c for c in complex_entities if f'id="entity-{c}"' in raw_svg and "stroke-dasharray" not in raw_svg[raw_svg.find(f'id="entity-{c}"'):raw_svg.find(f'id="entity-{c}"') + 1200]]
+    qa["checks"]["mechanism_rendering"] = {"ok": not italic_missing and not dash_missing,
+                                           "gene_not_italic": italic_missing, "complex_not_dashed": dash_missing}
+    if italic_missing:
+        qa["warnings"].append(f"gene entities not italic: {italic_missing[:4]}")
+    if dash_missing:
+        qa["warnings"].append(f"complex/family entities not dashed: {dash_missing[:4]}")
+
+    # apparatus / workflow route: step numbering, sources, details, dashed branch edges
+    steps = spec.get("steps") or []
+    if steps:
+        unsourced_steps = [str(st.get("id", i + 1)) for i, st in enumerate(steps)
+                           if not (st.get("source") or {}).get("page") and not (st.get("source") or {}).get("quote")
+                           and not (st.get("source") or {}).get("file")]
+        empty_detail = [str(st.get("id", i + 1)) for i, st in enumerate(steps) if not str(st.get("detail", "")).strip()]
+        indices = [st.get("index", i + 1) for i, st in enumerate(steps)]
+        seq_ok = indices == list(range(1, len(steps) + 1))
+        explicit = [(st, j, e) for st in steps for j, e in enumerate(st.get("edges") or [])]
+        missing_edges = [f"{st.get('id')}->{e.get('to')}" for st, j, e in explicit
+                         if f'id="step-edge-{st.get("id", "")}-{j}"' not in raw_svg]
+        missing_dash = [f"{st.get('id')}->{e.get('to')}" for st, j, e in explicit
+                        if e.get("type") in ("transport", "feedback")
+                        and f'id="step-edge-{st.get("id", "")}-{j}"' in raw_svg
+                        and "stroke-dasharray" not in raw_svg[raw_svg.find(f'id="step-edge-{st.get("id", "")}-{j}"'):raw_svg.find(f'id="step-edge-{st.get("id", "")}-{j}"') + 1000]]
+        qa["checks"]["route"] = {"ok": not (unsourced_steps or empty_detail or missing_dash or missing_edges) and seq_ok,
+                                 "unsourced_steps": unsourced_steps, "empty_detail": empty_detail,
+                                 "sequential": seq_ok, "dashed_branches_missing": missing_dash,
+                                 "explicit_edges_missing": missing_edges}
+        if unsourced_steps:
+            qa["warnings"].append(f"route steps without source locator: {unsourced_steps[:5]}")
+        if empty_detail:
+            qa["warnings"].append(f"route steps without parameter detail: {empty_detail[:5]}")
+        if not seq_ok:
+            qa["warnings"].append(f"route step numbering not sequential 1..N: {indices}")
+        if missing_dash:
+            qa["warnings"].append(f"transport/feedback branches not rendered dashed: {missing_dash[:5]}")
+        if missing_edges:
+            qa["warnings"].append(f"explicit route edges missing from SVG: {missing_edges[:5]}")
+
     zones = spec.get("zones") or []
     if zones:
         required_text = []
         unsourced = []
+        zone_roles = [str(z.get("role", "")) for z in zones]
+        _order = ["question", "methods", "results", "conclusion"]
+        present_order = [r for r in _order if r in zone_roles]
+        order_ok = zone_roles == present_order
+        empty_headings = [str(z.get("id", z.get("role"))) for z in zones if not str(z.get("heading", "")).strip()]
         for z in zones:
             zid = str(z.get("id", "zone"))
             if z.get("heading"):
@@ -171,13 +222,19 @@ def main() -> int:
             if not zone_has_source:
                 unsourced.append(f"{zid}: zone")
         missing_zone_text = [t for t in required_text if re.sub(r"\s+", "", t) not in all_text_compact]
-        qa["checks"]["graphical_abstract"] = {"ok": not missing_zone_text and not unsourced,
+        qa["checks"]["graphical_abstract"] = {"ok": not missing_zone_text and not unsourced and order_ok and not empty_headings,
                                                "missing_text": missing_zone_text[:8],
-                                               "unsourced_items": unsourced}
+                                               "unsourced_items": unsourced,
+                                               "zone_order_ok": order_ok, "zone_roles": zone_roles,
+                                               "empty_headings": empty_headings}
         if missing_zone_text:
             qa["fails"].append(f"graphical abstract text missing: {missing_zone_text[:4]}")
         if unsourced:
             qa["warnings"].append(f"graphical abstract items without source: {unsourced[:5]}")
+        if not order_ok:
+            qa["warnings"].append(f"graphical abstract zone order should be question→methods→results→conclusion: {zone_roles}")
+        if empty_headings:
+            qa["warnings"].append(f"graphical abstract zones without heading: {empty_headings[:4]}")
 
     series = spec.get("series") or (spec.get("chart") or {}).get("series") or []
     chart_obj = spec.get("chart") or {}

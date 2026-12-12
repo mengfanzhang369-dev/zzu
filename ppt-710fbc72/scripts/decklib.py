@@ -117,8 +117,6 @@ class DeckPlan:
         size = self.title_size
         while size > 19 and text_w_in(title, size) > d.W - 1.2:
             size -= 1
-        if text_w_in(title, size) > d.W - 1.2:
-            self.warnings.append(f"title still overflows at {size} pt floor: {title[:40]}")
         d.textbox(s, 0.55, y, d.W - 1.1, 0.85, [Paragraph(title, size, True, self.colors["dk1"])])
         if grade in self.GRADE_COLORS:
             gcol = self.GRADE_COLORS[grade]
@@ -138,6 +136,7 @@ class DeckPlan:
     def _bullets(self, s: Slide, bullets: list, x, y, w, h, size: float) -> float:
         d = self.deck
         paras = []
+        nested_color = "D6DCE5" if luminance(self.colors.get("bg", "FFFFFF")) < 0.35 else "444444"
         for b in bullets:
             if isinstance(b, str):
                 b = {"text": b}
@@ -145,7 +144,7 @@ class DeckPlan:
             lvl = int(b.get("level", 0))
             bold = bool(b.get("bold", False))
             ps = size - (1.5 if lvl else 0)
-            paras.append(Paragraph(txt, ps, bold, self.colors["dk1"] if lvl == 0 else "444444", bullet=True, level=lvl, space_after=8 - lvl * 2))
+            paras.append(Paragraph(txt, ps, bold, self.colors["dk1"] if lvl == 0 else nested_color, bullet=True, level=lvl, space_after=8 - lvl * 2))
         est = sum(n_lines(str(b.get("text", b) if isinstance(b, dict) else b), w - 0.35, size) for b in bullets) * size * 1.35 / 72
         d.textbox(s, x, y, w, h, paras, anchor=("ctr" if est < h * 0.8 else "t"))
         return sum(n_lines(str(b.get("text", b) if isinstance(b, dict) else b), w - 0.35, size - 1) for b in bullets) * size * 1.35 / 72
@@ -249,7 +248,8 @@ class DeckPlan:
             if bullets:
                 self._bullets(s, bullets, 0.62, top, d.W - 1.2, bottom - top, float(sp.get("size", self.base_size)))
         if caption:
-            d.textbox(s, 0.62, d.H - 1.02, d.W - 1.2, 0.55, [Paragraph(caption, 11, False, "555555", italic=True)])
+            caption_color = "D6DCE5" if luminance(self.colors.get("bg", "FFFFFF")) < 0.35 else "555555"
+            d.textbox(s, 0.62, d.H - 1.02, d.W - 1.2, 0.55, [Paragraph(caption, 11, False, caption_color, italic=True)])
         self._footer(s, len(d.slides) + 1)
         d.slides.append(s)
         self.slide_log.append({"layout": "figure", "title": title, "image": bool(img)})

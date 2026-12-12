@@ -102,9 +102,13 @@ def main() -> int:
         with open(src_csv, encoding="utf-8") as f:
             n_src = max(0, sum(1 for _ in f) - 1)
     content_slides = sum(1 for sp in plan.get("slides", []) if sp.get("layout") in ("bullets", "figure", "two_col", "table", "summary", "evidence_map"))
-    qa["checks"]["provenance"] = {"ok": n_src > 0, "rows": n_src, "content_slides": content_slides}
+    n_bullets = sum(len(sp.get("bullets") or []) for sp in plan.get("slides", [])
+                    if sp.get("layout") in ("bullets", "figure", "two_col", "table", "summary"))
+    qa["checks"]["provenance"] = {"ok": n_src > 0, "rows": n_src, "content_slides": content_slides, "content_bullets": n_bullets}
     if content_slides and n_src == 0:
         qa["warnings"].append("no slide-level source locators were recorded")
+    if n_bullets and n_src < n_bullets:
+        qa["warnings"].append(f"slide_sources.csv has {n_src} rows for {n_bullets} content bullets")
 
     unsourced = []
     for i, sp in enumerate(plan.get("slides", []), 1):
@@ -154,6 +158,18 @@ def main() -> int:
             qa["fails"].append(f"evidence map has invalid strengths: {bad_strength[:3]}")
     else:
         qa["checks"]["evidence_map"] = {"ok": False, "claims": 0, "bad_strength": []}
+
+    # inference slides must be visibly marked
+    inference_unmarked = []
+    for i, sp in enumerate(plan.get("slides", []), 1):
+        if str(sp.get("grade", "")).lower() != "inference":
+            continue
+        slide_text = texts[i - 1] if i - 1 < len(texts) else ""
+        if not re.search(r"inference|推断", slide_text, re.I):
+            inference_unmarked.append(i)
+    qa["checks"]["inference_marked"] = {"ok": not inference_unmarked, "unmarked": inference_unmarked}
+    if inference_unmarked:
+        qa["warnings"].append(f"inference slides not visibly marked: {inference_unmarked[:5]}")
 
     small = []
     very_small = []

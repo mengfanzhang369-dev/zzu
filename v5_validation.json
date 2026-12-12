@@ -1,0 +1,92 @@
+[
+  {
+    "task": "challenge-98e5a474",
+    "case": "case1",
+    "qa": "pass",
+    "fails": [],
+    "warnings": [],
+    "result_status": "success",
+    "unresolved": [],
+    "output": "/bohr-workspace/session-files/eff3ae62-6049-4269-8a2d-2ab25d953f86/bohr/iteration/case1/output_v5"
+  },
+  {
+    "task": "challenge-1bd90d8a",
+    "case": "case_chart",
+    "qa": "pass",
+    "fails": [],
+    "warnings": [],
+    "result_status": "success",
+    "unresolved": [],
+    "output": "/bohr-workspace/session-files/eff3ae62-6049-4269-8a2d-2ab25d953f86/bohr/iteration/case_chart/output_v5"
+  },
+  {
+    "task": "challenge-83d4f050",
+    "case": "case_mechanism",
+    "qa": "pass",
+    "fails": [],
+    "warnings": [],
+    "result_status": "success",
+    "unresolved": [],
+    "output": "/bohr-workspace/session-files/eff3ae62-6049-4269-8a2d-2ab25d953f86/bohr/iteration/case_mechanism/output_v5"
+  },
+  {
+    "task": "challenge-9034312d",
+    "case": "case_route",
+    "qa": "pass",
+    "fails": [],
+    "warnings": [],
+    "result_status": "success",
+    "unresolved": [],
+    "output": "/bohr-workspace/session-files/eff3ae62-6049-4269-8a2d-2ab25d953f86/bohr/iteration/case_route/output_v5"
+  },
+  {
+    "task": "graphical-abstract-7030fff2",
+    "case": "case_ga",
+    "qa": "pass",
+    "fails": [],
+    "warnings": [],
+    "result_status": "success",
+    "unresolved": [],
+    "output": "/bohr-workspace/session-files/eff3ae62-6049-4269-8a2d-2ab25d953f86/bohr/iteration/case_ga/output_v5"
+  },
+  {
+    "task": "ppt-c7b80f0d",
+    "case": "case_paper",
+    "qa": "pass",
+    "fails": [],
+    "warnings": [],
+    "result_status": "success",
+    "unresolved": [],
+    "output": "/bohr-workspace/session-files/eff3ae62-6049-4269-8a2d-2ab25d953f86/bohr/iteration/case_paper/output_v5"
+  },
+  {
+    "task": "ppt-6ad93034",
+    "case": "case_edit",
+    "qa": "pass",
+    "fails": [],
+    "warnings": [],
+    "result_status": "success",
+    "unresolved": [],
+    "output": "/bohr-workspace/session-files/eff3ae62-6049-4269-8a2d-2ab25d953f86/bohr/iteration/case_edit/output_v5"
+  },
+  {
+    "task": "challenge-20870c35",
+    "case": "case_evidence",
+    "qa": "pass",
+    "fails": [],
+    "warnings": [],
+    "result_status": "success",
+    "unresolved": [],
+    "output": "/bohr-workspace/session-files/eff3ae62-6049-4269-8a2d-2ab25d953f86/bohr/iteration/case_evidence/output_v5"
+  },
+  {
+    "task": "ppt-710fbc72",
+    "case": "case_template",
+    "qa": "pass",
+    "fails": [],
+    "warnings": [],
+    "result_status": "success",
+    "unresolved": [],
+    "output": "/bohr-workspace/session-files/eff3ae62-6049-4269-8a2d-2ab25d953f86/bohr/iteration/case_template/output_v5"
+  }
+]

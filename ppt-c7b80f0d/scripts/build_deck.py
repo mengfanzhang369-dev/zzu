@@ -79,9 +79,14 @@ def build_plan(ev: dict, work: str) -> tuple[dict, list[str]]:
         add(ev["question"])
     for m in ev.get("methods") or []:
         add(m)
-    for r in ev.get("results") or []:
+    results = ev.get("results") or []
+    if results and int(ev.get("max_slides") or 0) >= 8 and not 3 <= len(results) <= 4:
+        warnings.append(f"storyline has {len(results)} result slides; target 3-4, one claim per slide")
+    for r in results:
         if not r.get("figure") and not r.get("table"):
             warnings.append(f"result slide '{str(r.get('title', ''))[:40]}' has no figure or table")
+        if r.get("figure") and not str(r.get("caption", "")).strip():
+            warnings.append(f"result figure '{str(r.get('title', ''))[:40]}' needs a 'Fig. X | claim' caption")
         add(r, "figure" if r.get("figure") else "bullets")
     if ev.get("conclusion"):
         add(ev["conclusion"], "summary" if ev["conclusion"].get("cards") else "bullets")

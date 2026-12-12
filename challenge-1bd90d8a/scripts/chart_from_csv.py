@@ -12,18 +12,32 @@ import argparse
 import csv
 import json
 import os
+import re
 import sys
 
 
-def read_table(path: str) -> tuple[list[str], list[list[str]]]:
+def read_table(path: str, sheet: str = "") -> tuple[list[str], list[list[str]]]:
     ext = os.path.splitext(path)[1].lower()
     if ext in (".xlsx", ".xlsm"):
         import openpyxl
 
         wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-        ws = wb.worksheets[0]
+        if sheet:
+            if sheet in wb.sheetnames:
+                ws = wb[sheet]
+            elif sheet.isdigit() and 1 <= int(sheet) <= len(wb.worksheets):
+                ws = wb.worksheets[int(sheet) - 1]
+            else:
+                raise ValueError(f"worksheet {sheet!r} not found; available: {wb.sheetnames}")
+        else:
+            ws = wb.worksheets[0]
         rows = [[("" if v is None else str(v)) for v in r] for r in ws.iter_rows(values_only=True)]
+        rows = [r for r in rows if any(str(v).strip() for v in r)]
+        if not rows:
+            raise ValueError(f"worksheet {ws.title!r} is empty")
         return rows[0], rows[1:]
+    if sheet:
+        raise ValueError("--sheet is only valid for XLSX/XLSM workbooks")
     with open(path, encoding="utf-8-sig", newline="", errors="replace") as f:
         sample = f.read(4096)
         f.seek(0)
@@ -36,9 +50,12 @@ def read_table(path: str) -> tuple[list[str], list[list[str]]]:
 
 
 def num(v):
+    text = str(v).strip()
+    if re.fullmatch(r"[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?", text):
+        text = text.replace(",", "")
     try:
-        x = float(str(v).strip())
-        return x
+        x = float(text)
+        return x if x == x and abs(x) != float("inf") else None
     except Exception:  # noqa: BLE001
         return None
 
@@ -46,6 +63,7 @@ def num(v):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--table", required=True)
+    ap.add_argument("--sheet", default="", help="XLSX worksheet name or 1-based index")
     ap.add_argument("--x", required=True)
     ap.add_argument("--y", required=True, help="comma-separated value columns")
     ap.add_argument("--err", default="", help="comma-separated error columns, same order as --y")
@@ -55,7 +73,7 @@ def main() -> int:
     ap.add_argument("--out", default="/app/work/spec.json")
     args = ap.parse_args()
 
-    header, rows = read_table(args.table)
+    header, rows = read_table(args.table, args.sheet)
     idx = {h.strip(): i for i, h in enumerate(header)}
     if args.x not in idx:
         print(json.dumps({"error": f"x column {args.x} not in {header}"}, ensure_ascii=False))

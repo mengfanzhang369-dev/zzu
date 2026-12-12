@@ -32,32 +32,17 @@ MOD_ALIASES = {
     "me": "Me", "methyl": "Me", "methylated": "Me", "methylation": "Me", "甲基化": "Me",
     "ac": "Ac", "acetyl": "Ac", "acetylated": "Ac", "acetylation": "Ac", "乙酰化": "Ac",
     "gly": "Gly", "glycosylated": "Gly", "glycosylation": "Gly", "糖基化": "Gly",
-    "sumo": "SUMO", "sumoylated": "SUMO", "sumoylation": "SUMO",
 }
 
 
-def infer_kind(label: str) -> str:
-    lab = str(label or "")
-    low = lab.lower()
-    if "complex" in low or "–" in lab or "—" in lab:
-        return "complex"
-    if "family" in low or "家族" in lab:
-        return "family"
-    return ""
-
-
-def normalize_mod(m: str) -> str:
-    key = str(m or "").strip().lower()
-    return MOD_ALIASES.get(key, m or "P")
+def normalize_mod(value: str) -> str:
+    text = str(value or "").strip()
+    return MOD_ALIASES.get(text.lower(), text or "P")
 
 
 def decorate(spec: dict, ev: dict) -> dict:
     for e in spec.get("entities", []):
         kind = str(e.get("kind", "")).lower()
-        if not kind:
-            kind = infer_kind(e.get("label", ""))
-            if kind:
-                e["kind"] = kind
         if kind in FILL:
             e["fill"] = FILL[kind]
         if kind in ("complex", "family"):
@@ -66,7 +51,7 @@ def decorate(spec: dict, ev: dict) -> dict:
             e["italic"] = True
     for r in spec.get("relations", []):
         if r.get("type") == "modify":
-            r["modification"] = normalize_mod(r.get("modification") or "P")
+            r["modification"] = normalize_mod(r.get("modification"))
             if not r.get("label"):
                 r["label"] = r["modification"]
     if not spec.get("caption") and ev.get("caption"):

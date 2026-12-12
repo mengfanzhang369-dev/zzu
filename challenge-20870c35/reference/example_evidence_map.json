@@ -20,8 +20,8 @@
      "bullets": [
        {"text": "Lineage tracing was available in only one model", "source": "p.6 Limitations", "grade": "uncertain"}
      ]},
-    {"layout": "summary", "title": "Take-home messages", "grade": "fact", "source": "p.6 Conclusion",
-     "cards": [{"heading": "Selection", "text": "Clone C pre-exists before therapy", "source": "p.4 Fig.3b"}]}
+    {"layout": "summary", "title": "Take-home messages", "grade": "fact",
+     "cards": [{"heading": "Selection", "text": "Clone C pre-exists before therapy"}]}
   ],
   "claims": [
     {"claim": "Clone C is selected, not induced", "evidence": "4% -> 61% after therapy (Fig. 3b)", "strength": "direct", "source": "p.4 Fig.3b"},
