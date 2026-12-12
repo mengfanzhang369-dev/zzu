@@ -16,6 +16,14 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
+# bare topic words are not claim-style titles
+CLAIM_TITLE_BLACKLIST = {
+    "introduction", "intro", "background", "overview", "question", "methods", "method",
+    "results", "result", "conclusion", "conclusions", "discussion", "limitations",
+    "limitation", "summary", "take-home", "take home", "next steps", "future work",
+    "abstract", "acknowledgments", "references", "致谢", "摘要", "结论", "方法", "结果", "背景", "引言",
+}
+
 
 def _bullets(items):
     out = []
@@ -57,9 +65,14 @@ def build_plan(ev: dict, work: str) -> tuple[dict, list[str]]:
                 return
             if len(s["title"]) > 110:
                 warnings.append(f"title too long, consider a shorter claim: {s['title'][:60]}")
+            if s["title"].strip().lower() in CLAIM_TITLE_BLACKLIST:
+                warnings.append(f"title is a topic word, not a claim: '{s['title']}'")
             has_src = bool(s.get("source")) or any(b.get("source") or b.get("page") or b.get("quote") for b in s.get("bullets", []))
             if layout in ("bullets", "figure", "two_col", "table", "summary") and not has_src:
                 warnings.append(f"slide '{s['title'][:40]}' has no source locator")
+            n_bullets = len(s.get("bullets") or [])
+            if n_bullets > 6:
+                warnings.append(f"slide '{s['title'][:40]}' has {n_bullets} bullets (target <=6)")
         slides.append(s)
 
     if ev.get("question"):
@@ -67,9 +80,13 @@ def build_plan(ev: dict, work: str) -> tuple[dict, list[str]]:
     for m in ev.get("methods") or []:
         add(m)
     for r in ev.get("results") or []:
+        if not r.get("figure") and not r.get("table"):
+            warnings.append(f"result slide '{str(r.get('title', ''))[:40]}' has no figure or table")
         add(r, "figure" if r.get("figure") else "bullets")
     if ev.get("conclusion"):
         add(ev["conclusion"], "summary" if ev["conclusion"].get("cards") else "bullets")
+    else:
+        warnings.append("no conclusion slide provided")
     if ev.get("limitations"):
         add(ev["limitations"])
 
