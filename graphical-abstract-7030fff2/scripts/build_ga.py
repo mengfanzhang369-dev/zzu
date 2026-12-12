@@ -18,6 +18,7 @@ ZONE_ORDER = ("question", "methods", "results", "conclusion")
 HEADINGS = {"question": "Question", "methods": "Methods", "results": "Key results", "conclusion": "Conclusion"}
 COLORS = {"question": "#315A78", "methods": "#397E8C", "results": "#B44D55", "conclusion": "#4F7B55"}
 WIDTHS = {"question": 0.95, "methods": 1.18, "results": 1.34, "conclusion": 1.03}
+KNOWN_ROLES = {"question", "methods", "results", "conclusion"}
 
 
 def normalize_zones(ev: dict) -> list[dict]:
@@ -41,13 +42,23 @@ def normalize_zones(ev: dict) -> list[dict]:
             items.append(item)
     if not items:
         raise ValueError("provide zones or at least one of question/methods/results/conclusion")
+    warnings: list[str] = []
     for z in items:
         role = z["role"]
+        if role not in KNOWN_ROLES:
+            warnings.append(f"zone role '{role}' is not one of {sorted(KNOWN_ROLES)}")
         z.setdefault("color", COLORS.get(role, "#315A78"))
         z.setdefault("width", WIDTHS.get(role, 1.0))
         z.setdefault("fill", "#F8FAFC")
         z.setdefault("source", {})
         z.setdefault("bullets", [])
+        has_content = bool(z.get("lead") or z.get("big") or z.get("bullets") or z.get("metrics") or z.get("chart"))
+        if not has_content:
+            warnings.append(f"zone '{role}' has no lead, bullets, metrics or chart")
+        for b in z.get("bullets") or []:
+            item = b if isinstance(b, dict) else {"text": str(b)}
+            if not str(item.get("text") or item.get("title") or "").strip():
+                warnings.append(f"zone '{role}' has a bullet without text")
         if z.get("metrics"):
             for m in z["metrics"]:
                 if "value" not in m or "label" not in m:
@@ -58,18 +69,21 @@ def normalize_zones(ev: dict) -> list[dict]:
             labels, values = chart.get("labels") or [], chart.get("values") or []
             if len(labels) != len(values) or not values:
                 raise ValueError(f"{role}: mini chart labels/values must have the same nonzero length")
+            colors = chart.get("colors") or []
+            if colors and len(colors) != len(labels):
+                warnings.append(f"zone '{role}' mini chart has {len(colors)} colors for {len(labels)} bars")
             try:
                 for value in values:
                     float(value)
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{role}: mini chart values must be numeric") from exc
             chart.setdefault("source", {})
-    return items
+    return items, list(dict.fromkeys(warnings))
 
 
 def build_spec(ev: dict) -> dict:
-    zones = normalize_zones(ev)
-    return {
+    zones, warnings = normalize_zones(ev)
+    spec = {
         "schema": "scifig/1.0",
         "figure_type": "graphical_abstract",
         "title": ev.get("title", ""),
@@ -83,6 +97,9 @@ def build_spec(ev: dict) -> dict:
                   "zone_gap_mm": float(ev.get("zone_gap_mm") or 5.0)},
         "zones": zones,
     }
+    if warnings:
+        spec["warnings"] = warnings
+    return spec
 
 
 def main() -> int:
